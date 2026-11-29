@@ -18,6 +18,7 @@ import { app } from 'electron'
 import debug from './debugger'
 import { writeDataDirPointer } from '../bootstrap'
 import { closeDb } from './sqlDbService'
+import configManager from './configManager'
 
 /** Files and folders that make up a profile. Everything else is cache. */
 const PROFILE_ENTRIES = [
@@ -90,8 +91,9 @@ export async function relocateDataDir(from: string, to: string): Promise<Relocat
     return { ok: false, error: `Cannot create ${target}: ${(err as Error).message}`, copied, skipped }
   }
 
-  // Flush the WAL into app.db before copying so the copy is self-contained.
-  // A failure here is not fatal: the -wal file is copied alongside.
+  // Freeze config writes and flush the WAL before copying, so the copy is
+  // self-contained and nothing writes to the old path mid-move.
+  configManager.setRelocating(true)
   try {
     closeDb()
   } catch (err) {
@@ -108,32 +110,40 @@ export async function relocateDataDir(from: string, to: string): Promise<Relocat
       await copyEntry(sourcePath, path.join(target, entry))
       copied.push(entry)
     } catch (err) {
-      // A locked file (usually app.db-wal) must not abort the whole move:
-      // the primary database already carries the committed state.
+      // A locked -wal/-shm sidecar must not abort the whole move: the
+      // primary database already carries the committed state. app.db
+      // itself is checked below and DOES abort.
       debug.warn(`[dataDir] could not copy ${entry}: ${(err as Error).message}`)
       skipped.push(entry)
     }
   }
 
+  // Every failure path must unfreeze config writes, otherwise the app is
+  // left unable to save settings for the rest of the session.
+  const fail = (error: string): RelocateResult => {
+    configManager.setRelocating(false)
+    return { ok: false, error, copied, skipped }
+  }
+
   if (!copied.includes('config.json')) {
-    return {
-      ok: false,
-      error: 'Could not copy config.json — the new folder would start empty. Nothing was changed.',
-      copied,
-      skipped
-    }
+    return fail('Could not copy config.json — the new folder would start empty. Nothing was changed.')
+  }
+
+  // The database is the user's history. If it existed but could not be
+  // copied, the move must fail rather than silently strand the data in the
+  // old folder while the UI reports success.
+  const dbExisted = fs.existsSync(path.join(source, 'app.db'))
+  if (dbExisted && !copied.includes('app.db')) {
+    return fail('Could not copy app.db (it may be locked by another process). Nothing was changed — close other ARC-OSC Client windows and try again.')
   }
 
   if (!writeDataDirPointer(target)) {
-    return {
-      ok: false,
-      error: 'Copied the data but could not save the new location. Nothing was changed.',
-      copied,
-      skipped
-    }
+    return fail('Copied the data but could not save the new location. Nothing was changed.')
   }
 
   debug.info(`[dataDir] relocated ${copied.length} entries to ${target} (skipped ${skipped.length})`)
+  // Left frozen on success: the process is about to be replaced, and any
+  // write between here and relaunch would target the old directory.
   return { ok: true, copied, skipped }
 }
 
