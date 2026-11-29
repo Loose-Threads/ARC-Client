@@ -22,14 +22,18 @@ function currentKey(): Buffer {
 
 /**
  * Key materials used by earlier builds, tried in order when a value fails
- * to decrypt with the current key. A successful legacy decrypt is
- * re-encrypted with the current key, so this list only ever matters once
- * per value.
+ * to decrypt with the current key.
  *
- *   - userData path: pre-relocation builds derived the key from whatever
- *     app.getPath('userData') happened to be.
- *   - process.cwd()/userdata: the original portable layout, where the
- *     profile lived beside the executable.
+ * This recovers a profile that was ALREADY in the resolved data directory
+ * when the key derivation changed — the common case for anyone who ran a
+ * build between the data-dir change and this one.
+ *
+ * It does NOT recover a portable profile left beside an old extracted exe:
+ * `app.getPath('userData')` here is already the NEW directory, and
+ * `process.cwd()` is the installed app's working directory, not the old
+ * portable root. Portable installs are hard-dropped, so a user copying
+ * config.json across by hand keeps their settings but must re-enter saved
+ * passwords and tokens.
  */
 function legacyKeys(): Buffer[] {
   const hostname = os.hostname()
