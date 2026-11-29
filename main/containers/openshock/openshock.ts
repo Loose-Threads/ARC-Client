@@ -1,8 +1,6 @@
-import fs from 'node:fs'
-import path from 'node:path'
-import { app } from 'electron'
 import debug from '../../services/debugger'
 import configManager from '../../services/configManager'
+import { loadSecrets } from '../../services/secretsLoader'
 
 interface OpenShockSecrets {
   openshock?: { apiToken: string; baseUrl?: string }
@@ -151,21 +149,9 @@ class OpenShock {
   }
 
   private loadSecrets(): OpenShockSecrets | null {
-    const candidatePaths = [
-      path.join(process.cwd(), 'secrets.json'),
-      path.join(app.getAppPath(), 'secrets.json'),
-      path.resolve(__dirname, '..', '..', '..', 'secrets.json')
-    ]
-    for (const secretsPath of [...new Set(candidatePaths)]) {
-      try {
-        if (!fs.existsSync(secretsPath)) continue
-        const secrets = JSON.parse(fs.readFileSync(secretsPath, 'utf8'))
-        if (secrets.openshock?.apiToken) return secrets
-      } catch (error: unknown) {
-        debug.warn(`OpenShock: Failed to read secrets from ${secretsPath}: ${(error as Error).message}`)
-      }
-    }
-    return null
+    const secrets = loadSecrets()
+    if (!secrets?.openshock?.apiToken) return null
+    return secrets as OpenShockSecrets
   }
 
   private async fetchApi<T>(urlPath: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', body?: unknown, options?: { useCookie?: boolean }): Promise<T> {
