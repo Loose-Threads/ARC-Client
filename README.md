@@ -267,8 +267,7 @@ WHISPER_MODEL=path/to/ggml-tiny.en.bin npm run smoke:whisper
 
 `electron-updater` refuses to run against an unpackaged build, so the only way to
 exercise the real check → download → install path is with an installed build and a
-feed it can read. `ARC_UPDATE_FEED_DIR` points the updater at a local folder instead
-of GitHub:
+feed it can read. Serve `dist/` over local HTTP and point the updater at it:
 
 ```powershell
 # 1. Build and install version A (the "old" build)
@@ -279,16 +278,20 @@ npm run build
 #    (edit "version" in package.json, e.g. 0.94.1 -> 0.94.2)
 npm run build
 
-# 3. Serve version B's artifacts as the feed
-#    dist\ now holds ARC-OSC-Client-Setup-<B>.exe, latest.yml and the .blockmap
+# 3. Serve version B's artifacts as the feed (leave this running)
+npm run feed
 
 # 4. Launch the INSTALLED version A with the feed override
-$env:ARC_UPDATE_FEED_DIR = "D:\Code\Projects\ARC-Client\dist"
+$env:ARC_UPDATE_FEED_URL = "http://127.0.0.1:8099"
 & "$env:LOCALAPPDATA\Programs\ARC-OSC Client\ARC-OSC Client.exe"
 ```
 
 Settings → Updates should report version B as available. Download and
 Restart-and-install both run for real.
+
+The feed **must be http(s)**. electron-updater fetches through Electron's
+`net.request`, which rejects `file://` with *"ClientRequest only supports http:
+and https: protocols"* — pointing it at a folder does not work.
 
 The override is read once, when the updater is first wired, and is ignored when
 unset — a normal install always uses GitHub.
