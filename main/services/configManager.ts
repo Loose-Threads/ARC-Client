@@ -20,6 +20,7 @@ interface AppSettings {
   savedOpenShockSessionCookie: string
   savedOpenShockPassword: string
   openShockSessionUsername: string
+  savedHyperateApiKey: string
   updateChannel?: 'stable' | 'beta'
   [key: string]: unknown
 }
@@ -171,6 +172,15 @@ class ConfigManager {
   configFile: string
   defaultConfig: AppConfig
   config: AppConfig
+  private relocating = false
+  /**
+   * Freeze config writes while the profile is being copied to a new data
+   * folder. The cached configFile still names the old path, so any write
+   * during the move would be lost.
+   */
+  setRelocating(value: boolean): void {
+    this.relocating = value
+  }
   constructor() {
     this.configFile = path.join(app.getPath('userData'), 'config.json')
     this.defaultConfig = {
@@ -196,7 +206,8 @@ class ConfigManager {
         savedOpenShockToken: '',
         savedOpenShockSessionCookie: '',
         savedOpenShockPassword: '',
-        openShockSessionUsername: ''
+        openShockSessionUsername: '',
+        savedHyperateApiKey: ''
       },
       oscQueryUnsubscriptions: [],
       windowState: {
@@ -316,6 +327,13 @@ class ConfigManager {
     }
   }
   saveConfig(): boolean {
+    if (this.relocating) {
+      // During a data-folder move the cached configFile still points at the
+      // OLD directory. Writing there would land changes the new profile
+      // never sees, so refuse instead of silently losing them.
+      debug.warn('Config save skipped: data folder relocation in progress')
+      return false
+    }
     try {
       const userDataDir = path.dirname(this.configFile)
       if (!fs.existsSync(userDataDir)) {
@@ -343,7 +361,8 @@ class ConfigManager {
       'savedPassword',
       'savedOpenShockToken',
       'savedOpenShockSessionCookie',
-      'savedOpenShockPassword'
+      'savedOpenShockPassword',
+      'savedHyperateApiKey'
     ] as const
     let migrated = 0
     for (const field of fields) {
@@ -408,6 +427,7 @@ class ConfigManager {
       savedOpenShockSessionCookie: this.config.appSettings?.savedOpenShockSessionCookie || '',
       savedOpenShockPassword: this.config.appSettings?.savedOpenShockPassword || '',
       openShockSessionUsername: this.config.appSettings?.openShockSessionUsername || '',
+      savedHyperateApiKey: this.config.appSettings?.savedHyperateApiKey || '',
       updateChannel: this.config.appSettings?.updateChannel === 'beta' ? 'beta' : 'stable'
     }
   }
@@ -509,6 +529,35 @@ class ConfigManager {
     
     this.config.appSettings.savedPassword = encrypted
     debug.info('Saved password updated (encrypted) in configuration')
+    return this.saveConfig()
+  }
+  getSavedHyperateApiKey(): string {
+    const encrypted = this.config.appSettings?.savedHyperateApiKey || ''
+    if (!encrypted) return ''
+    const decrypted = decryptData(encrypted)
+    if (!decrypted) {
+      debug.warn('Failed to decrypt saved HypeRate API key, clearing stored value')
+      this.setSavedHyperateApiKey('')
+      return ''
+    }
+    return decrypted
+  }
+  setSavedHyperateApiKey(apiKey: string): boolean {
+    if (!this.config.appSettings) {
+      this.config.appSettings = {} as AppSettings
+    }
+    if (!apiKey) {
+      this.config.appSettings.savedHyperateApiKey = ''
+      debug.info('Saved HypeRate API key cleared')
+      return this.saveConfig()
+    }
+    const encrypted = encryptData(apiKey)
+    if (!encrypted) {
+      debug.error('Failed to encrypt HypeRate API key')
+      return false
+    }
+    this.config.appSettings.savedHyperateApiKey = encrypted
+    debug.info('Saved HypeRate API key (encrypted)')
     return this.saveConfig()
   }
   getSavedOpenShockToken(): string {
