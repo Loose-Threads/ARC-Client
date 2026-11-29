@@ -22,8 +22,6 @@
 import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { UpdateInfo, ProgressInfo } from 'electron-updater'
-import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 import debug from './debugger'
 
 export type UpdateChannel = 'stable' | 'beta'
@@ -162,25 +160,30 @@ class UpdaterService {
   }
 
   /**
-   * Point the updater at a local folder instead of GitHub.
+   * Point the updater at a local HTTP feed instead of GitHub.
    *
-   * Set ARC_UPDATE_FEED_DIR to a directory containing latest.yml and the
-   * installer to exercise the whole check -> download -> install path
-   * without publishing a release. This is the only way to test the
-   * updater end to end, because electron-updater refuses to run against
-   * an unpackaged build.
+   * Set ARC_UPDATE_FEED_URL to a base URL (e.g. http://127.0.0.1:8099)
+   * serving latest.yml and the installer, to exercise the whole
+   * check -> download -> install path without publishing a release.
+   * `npm run feed` serves dist/ for exactly this.
+   *
+   * It must be http(s): electron-updater fetches through Electron's
+   * net.request, which rejects file:// with "ClientRequest only supports
+   * http: and https: protocols".
    */
   private applyFeedOverride(): void {
-    const feedDir = process.env.ARC_UPDATE_FEED_DIR
-    if (!feedDir || !feedDir.trim()) return
+    const feedUrl = process.env.ARC_UPDATE_FEED_URL
+    if (!feedUrl || !feedUrl.trim()) return
+    const trimmed = feedUrl.trim()
+    if (!/^https?:\/\//i.test(trimmed)) {
+      debug.warn(`[updater] ARC_UPDATE_FEED_URL must be http(s), ignoring: ${trimmed}`)
+      return
+    }
     try {
-      autoUpdater.setFeedURL({
-        provider: 'generic',
-        url: pathToFileURL(path.resolve(feedDir.trim())).toString()
-      })
-      debug.info(`[updater] feed overridden to ${feedDir}`)
+      autoUpdater.setFeedURL({ provider: 'generic', url: trimmed })
+      debug.info(`[updater] feed overridden to ${trimmed}`)
     } catch (err) {
-      debug.warn(`[updater] could not apply ARC_UPDATE_FEED_DIR: ${(err as Error).message}`)
+      debug.warn(`[updater] could not apply ARC_UPDATE_FEED_URL: ${(err as Error).message}`)
     }
   }
 
@@ -240,9 +243,13 @@ class UpdaterService {
   }
 
   /**
-   * Quit and install. `isSilent` keeps the NSIS installer from showing its
-   * own UI; `isForceRunAfter` relaunches the app so the user lands back in
-   * a working client rather than a closed window.
+   * Quit and install.
+   *
+   * `isSilent=false` deliberately shows the assisted NSIS wizard: the build
+   * is unsigned, and a silent install of an unsigned binary is exactly the
+   * shape SmartScreen and AV heuristics flag. The wizard also lets the user
+   * keep their chosen install directory. `isForceRunAfter=true` relaunches
+   * the app from the finish page so the user lands back in a working client.
    */
   quitAndInstall(): void {
     if (!app.isPackaged) return
