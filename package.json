@@ -51,7 +51,8 @@
     "appId": "com.arcrosc.oscclient",
     "productName": "ARC-OSC Client",
     "directories": {
-      "output": "dist"
+      "output": "dist",
+      "buildResources": "installer"
     },
     "files": [
       "out/**/*",
@@ -94,6 +95,7 @@
       "shortcutName": "ARC-OSC Client",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
+      "include": "installer/installer.nsh",
       "artifactName": "ARC-OSC-Client-Setup-${version}.${ext}"
     },
     "publish": {
