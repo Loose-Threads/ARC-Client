@@ -1,5 +1,6 @@
 import './bootstrap' // MUST be first — sets userData path before service constructors
-import { app, BrowserWindow, ipcMain, session, shell, clipboard, Menu } from 'electron'
+import { hasSingleInstanceLock, isFirstRun, resolvedDataDir, writeDataDirPointer } from './bootstrap'
+import { app, BrowserWindow, ipcMain, session, shell, clipboard, Menu, dialog } from 'electron'
 import path from 'node:path'
 import { encryptData, decryptData } from './services/encryption'
 import osc from 'osc'
@@ -7,6 +8,9 @@ import debug from './services/debugger'
 import { buildCrashReport, writeCrashReport, readCrashReport, clearCrashReport } from './services/crashReportStore'
 import type { CrashReport } from './services/crashReportStore'
 import { canRestart, recordRestart, RESTART_GUARD_LIMITS } from './services/restartGuard'
+import updaterService from './services/updaterService'
+import type { UpdateChannel } from './services/updaterService'
+import { relocateDataDir, relaunchForDataDir } from './services/dataDirService'
 import OscService from './services/oscService'
 import { OSCQueryService } from './services/oscQueryService'
 import HyperateAddon from './containers/hyperate/hyperate'
@@ -47,6 +51,12 @@ let isShuttingDown = false
 // crash that a reload cannot fix escalates to a full application relaunch.
 let rendererCrashCount = 0
 const CRASH_LOG_TAIL_LINES = 200
+// Two instances sharing one SQLite file and one updater is a corruption
+// risk, and electron-updater assumes a single owner. The second instance
+// hands focus to the first and exits.
+if (!hasSingleInstanceLock) {
+  app.quit()
+}
 initDb()
 const rendererUrl = process.env.ELECTRON_RENDERER_URL
 
@@ -461,6 +471,11 @@ function initWebSocket() {
       } catch (err) {
         debug.warn(`XSOverlay notify forward failed: ${(err as Error).message}`)
       }
+    })
+    // Server says a newer release exists. The client updates itself from
+    // GitHub, so this only surfaces the nudge in the UI.
+    wsManager.on('update-available', (data: any) => {
+      sendToRenderer('update-available', data)
     })
     // Handle server config-sync delta (defaultAppSettings merge)
     wsManager.on('config-sync', (data: any) => {
@@ -1242,6 +1257,68 @@ ipcMain.handle('get-user-feedback-stats', async () => {
 })
 ipcMain.handle('get-client-version', () => {
   return app.getVersion()
+})
+// ────────── Updater ──────────
+ipcMain.handle('updater-get-status', () => {
+  return updaterService.getStatus()
+})
+ipcMain.handle('updater-check', async () => {
+  return updaterService.checkForUpdates(true)
+})
+ipcMain.handle('updater-download', async () => {
+  return updaterService.downloadUpdate()
+})
+ipcMain.handle('updater-install', () => {
+  updaterService.quitAndInstall()
+  return true
+})
+ipcMain.handle('updater-set-channel', (_event, channel: UpdateChannel) => {
+  updaterService.setChannel(channel)
+  configManager.updateAppSettings({ updateChannel: channel })
+  return updaterService.getStatus()
+})
+ipcMain.handle('updater-open-release-notes', async (_event, url: string) => {
+  if (typeof url !== 'string' || !/^https:\/\//i.test(url)) return false
+  await shell.openExternal(url)
+  return true
+})
+// ────────── Data directory ──────────
+ipcMain.handle('data-dir-get', () => {
+  return resolvedDataDir
+})
+ipcMain.handle('data-dir-is-first-run', () => {
+  return isFirstRun
+})
+ipcMain.handle('data-dir-accept-default', () => {
+  // Persist the default so the prompt never appears again, even if the
+  // user later deletes config.json.
+  return writeDataDirPointer(resolvedDataDir)
+})
+ipcMain.handle('data-dir-choose', async () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return { ok: false, error: 'No window' }
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choose where ARC-OSC Client stores its data',
+    defaultPath: resolvedDataDir,
+    properties: ['openDirectory', 'createDirectory']
+  })
+  if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true }
+  return { ok: true, path: result.filePaths[0] }
+})
+ipcMain.handle('data-dir-relocate', async (_event, target: string) => {
+  if (typeof target !== 'string' || !target.trim()) {
+    return { ok: false, error: 'No target folder supplied' }
+  }
+  const result = await relocateDataDir(resolvedDataDir, target)
+  if (result.ok) {
+    // Give the renderer a moment to show the confirmation before the
+    // process is replaced.
+    setTimeout(() => relaunchForDataDir(), 1200)
+  }
+  return result
+})
+ipcMain.handle('data-dir-open', async () => {
+  await shell.openPath(resolvedDataDir)
+  return true
 })
 // Error logging IPC handlers
 ipcMain.handle('log-renderer-error', (_event, error: any, context: any) => {
@@ -2401,6 +2478,17 @@ app.whenReady().then(async () => {
   // Create splash window immediately after log cleanup
   createWindow()
 
+  // Forward updater state to the renderer so the Settings card and the
+  // sidebar badge stay in sync without polling.
+  updaterService.onStatus((status) => {
+    sendToRenderer('updater-status', status)
+  })
+  const savedChannel = configManager.getAppSettings().updateChannel
+  if (savedChannel === 'beta' || savedChannel === 'stable') {
+    updaterService.setChannel(savedChannel)
+  }
+  updaterService.start()
+
   // Auto-grant microphone (and related media) permissions so the speech bridge can
   // start capture without showing the OS permission prompt. This applies to every
   // renderer session the app creates — the user can still revoke mic access from
@@ -2749,6 +2837,11 @@ function cleanup(source = 'unknown') {
   }
   isShuttingDown = true
   debug.logAppShutdown(`Cleanup initiated from: ${source}`)
+  try {
+    updaterService.stop()
+  } catch (error: any) {
+    debug.warn(`Error stopping updater: ${error.message}`)
+  }
   if ((global as any).memoryManagementInterval) {
     clearInterval((global as any).memoryManagementInterval)
     ;(global as any).memoryManagementInterval = null
@@ -2925,6 +3018,13 @@ function cleanup(source = 'unknown') {
     ;(global as any).gc()
   }
 }
+app.on('second-instance', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+  }
+})
 app.on('window-all-closed', () => {
   // Synchronously flush any pending clientInfo updates over the
   // existing authenticated WebSocket BEFORE running the rest of

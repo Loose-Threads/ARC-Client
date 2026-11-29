@@ -99,6 +99,7 @@ class WebSocketManager {
         this.on('client:command:check-modules', (env: unknown) => this.handleCheckModulesCommand(env))
         this.on('client:command:config-sync', (env: unknown) => this.handleConfigSyncCommand(env))
         this.on('client:command:telemetry', (env: unknown) => this.handleTelemetryCommand(env))
+        this.on('client:command:update-available', (env: unknown) => this.handleUpdateAvailableCommand(env))
     }
 
     /**
@@ -687,6 +688,27 @@ class WebSocketManager {
                 if (typeof saver === 'function') saver(p.enabled)
             } catch { /* ignore */ }
             this.emit('telemetry-changed', { enabled: p.enabled, source: 'server' })
+        } catch { /* ignore */ }
+    }
+    // Server says a newer release exists. This is a NUDGE only: the client
+    // updates itself from GitHub, so the payload is forwarded to the
+    // renderer (Settings card + sidebar badge) and nothing else happens.
+    // A malformed payload is ignored rather than treated as an error.
+    private handleUpdateAvailableCommand(env: unknown): void {
+        try {
+            const p = (env as { payload?: unknown } | null)?.payload as {
+                currentVersion?: unknown
+                latestVersion?: unknown
+                minimumVersion?: unknown
+                notesUrl?: unknown
+            } | undefined
+            if (!p || typeof p.latestVersion !== 'string') return
+            this.emit('update-available', {
+                currentVersion: typeof p.currentVersion === 'string' ? p.currentVersion : this.readAppVersion(),
+                latestVersion: p.latestVersion,
+                minimumVersion: typeof p.minimumVersion === 'string' ? p.minimumVersion : null,
+                notesUrl: typeof p.notesUrl === 'string' ? p.notesUrl : null
+            })
         } catch { /* ignore */ }
     }
     // Read app.getVersion() lazily. Returns 'unknown' on any

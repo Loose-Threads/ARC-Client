@@ -286,6 +286,22 @@ const api = {
   crashReportGet: () => ipcRenderer.invoke('crash-report:get'),
   crashReportClear: () => ipcRenderer.invoke('crash-report:clear'),
   crashReportSubmit: () => ipcRenderer.invoke('crash-report:submit'),
+  // Updater
+  updaterGetStatus: () => ipcRenderer.invoke('updater-get-status'),
+  updaterCheck: () => ipcRenderer.invoke('updater-check'),
+  updaterDownload: () => ipcRenderer.invoke('updater-download'),
+  updaterInstall: () => ipcRenderer.invoke('updater-install'),
+  updaterSetChannel: (channel: 'stable' | 'beta') => ipcRenderer.invoke('updater-set-channel', channel),
+  updaterOpenReleaseNotes: (url: string) => ipcRenderer.invoke('updater-open-release-notes', url),
+  onUpdaterStatus: (callback: (data: any) => void) => on('updater-status', callback),
+  onUpdateAvailable: (callback: (data: any) => void) => on('update-available', callback),
+  // Data directory
+  dataDirGet: () => ipcRenderer.invoke('data-dir-get'),
+  dataDirIsFirstRun: () => ipcRenderer.invoke('data-dir-is-first-run'),
+  dataDirAcceptDefault: () => ipcRenderer.invoke('data-dir-accept-default'),
+  dataDirChoose: () => ipcRenderer.invoke('data-dir-choose'),
+  dataDirRelocate: (target: string) => ipcRenderer.invoke('data-dir-relocate', target),
+  dataDirOpen: () => ipcRenderer.invoke('data-dir-open'),
   // Active page telemetry
   setActivePage: (page: string) => ipcRenderer.send('set-active-page', page)
 }
