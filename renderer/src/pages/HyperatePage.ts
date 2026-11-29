@@ -9,6 +9,7 @@ import { computed, ref, watch } from 'vue'
 import { useHyperate, type HyperateTracker } from '../composables/useHyperate'
 import { useHeartRateChart } from '../composables/useHeartRateChart'
 import { useTheme } from '../composables/useTheme'
+import { useElectronAPI } from '../composables/useElectronAPI'
 
 export function createHyperatePageState() {
   const {
@@ -50,6 +51,51 @@ export function createHyperatePageState() {
     toDatetimeLocal
   } = useHeartRateChart()
   const { isDarkTheme } = useTheme()
+  // secrets.json is not shipped with the installer, so the user supplies
+  // their own HypeRate key here. Stored encrypted in config.json.
+  const apiKeyInput = ref('')
+  const apiKeyBusy = ref(false)
+  const apiKeyMessage = ref('')
+  const apiKeySource = ref<'config' | 'secrets' | 'none'>('none')
+  const hyperateApi = useElectronAPI()
+  void hyperateApi.hyperateGetApiKeyState().then((state: { hasKey: boolean; source: string }) => {
+    if (state?.source === 'config' || state?.source === 'secrets') {
+      apiKeySource.value = state.source
+    }
+  }).catch(() => { /* non-fatal: the status card already reports hasApiKey */ })
+  async function saveApiKey() {
+    if (apiKeyBusy.value) return
+    apiKeyBusy.value = true
+    apiKeyMessage.value = ''
+    try {
+      const result = await hyperateApi.hyperateSetApiKey(apiKeyInput.value)
+      if (result?.success) {
+        apiKeySource.value = result.hasKey ? 'config' : 'none'
+        apiKeyInput.value = ''
+        apiKeyMessage.value = result.hasKey ? 'API key saved.' : 'API key cleared.'
+      } else {
+        apiKeyMessage.value = result?.error || 'Could not save the API key.'
+      }
+    } catch (err) {
+      apiKeyMessage.value = String(err)
+    } finally {
+      apiKeyBusy.value = false
+    }
+  }
+  async function clearApiKey() {
+    if (apiKeyBusy.value) return
+    apiKeyBusy.value = true
+    try {
+      await hyperateApi.hyperateSetApiKey('')
+      apiKeySource.value = 'none'
+      apiKeyInput.value = ''
+      apiKeyMessage.value = 'API key cleared.'
+    } catch (err) {
+      apiKeyMessage.value = String(err)
+    } finally {
+      apiKeyBusy.value = false
+    }
+  }
   const newDeviceId = ref('')
   const newDeviceName = ref('')
   const editingTrackerId = ref<string | null>(null)
@@ -69,7 +115,7 @@ export function createHyperatePageState() {
   })
   const statusText = computed(() => {
     const currentStatus = status.value
-    if (!currentStatus.hasApiKey) return 'No API Key - Check secrets.json'
+    if (!currentStatus.hasApiKey) return 'No API Key - enter one below'
     if (currentStatus.enabled && currentStatus.connected) return 'Connected and Active'
     if (currentStatus.stopping) return 'Stopping...'
     if (currentStatus.enabled && currentStatus.reconnecting) {
@@ -166,6 +212,12 @@ export function createHyperatePageState() {
     toDatetimeLocal,
     // theme
     isDarkTheme,
+    apiKeyInput,
+    apiKeyBusy,
+    apiKeyMessage,
+    apiKeySource,
+    saveApiKey,
+    clearApiKey,
     // page-local state
     newDeviceId,
     newDeviceName,
