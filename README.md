@@ -246,8 +246,11 @@ npm run dev
 ### Build for Production
 
 ```powershell
-# Create unpacked Windows distribution
+# Build the NSIS installer (dist/ARC-OSC-Client-Setup-<version>.exe)
 npm run build
+
+# Unpacked build only, for local testing (dist/win-unpacked/)
+npm run build:dir
 ```
 
 The build bundles `whisper-worker.js` as a separate rollup chunk and unpacks `@kutalia/whisper-node-addon` (the whisper.cpp N-API binding) so it ships beside the .exe. No extra build steps are required.
@@ -257,7 +260,71 @@ The build bundles `whisper-worker.js` as a separate rollup chunk and unpacks `@k
 WHISPER_MODEL=path/to/ggml-tiny.en.bin npm run smoke:whisper
 ```
 
-The built application will be available in the `dist/win-unpacked/` folder. The normal build process does not create an all-in-one installer.
+`npm run build` produces the per-user NSIS installer plus the update manifest
+(`latest.yml`) and its `.blockmap`. Portable `.7z` archives are no longer produced.
+
+### Testing the updater without publishing
+
+`electron-updater` refuses to run against an unpackaged build, so the only way to
+exercise the real check → download → install path is with an installed build and a
+feed it can read. `ARC_UPDATE_FEED_DIR` points the updater at a local folder instead
+of GitHub:
+
+```powershell
+# 1. Build and install version A (the "old" build)
+npm run build
+#    run dist\ARC-OSC-Client-Setup-<A>.exe, install it
+
+# 2. Bump the version and build version B
+#    (edit "version" in package.json, e.g. 0.94.1 -> 0.94.2)
+npm run build
+
+# 3. Serve version B's artifacts as the feed
+#    dist\ now holds ARC-OSC-Client-Setup-<B>.exe, latest.yml and the .blockmap
+
+# 4. Launch the INSTALLED version A with the feed override
+$env:ARC_UPDATE_FEED_DIR = "D:\Code\Projects\ARC-Client\dist"
+& "$env:LOCALAPPDATA\Programs\ARC-OSC Client\ARC-OSC Client.exe"
+```
+
+Settings → Updates should report version B as available. Download and
+Restart-and-install both run for real.
+
+The override is read once, when the updater is first wired, and is ignored when
+unset — a normal install always uses GitHub.
+
+### Releasing
+
+1. Bump `version` in `package.json`.
+2. `npm run build`.
+3. Create a GitHub release tagged `v<version>` and upload:
+   - `ARC-OSC-Client-Setup-<version>.exe`
+   - `latest.yml`
+   - `ARC-OSC-Client-Setup-<version>.exe.blockmap`
+
+   For a beta, publish it as a **prerelease** and upload the manifest as `beta.yml`
+   instead of `latest.yml` — a stable release must never overwrite the beta feed.
+4. Installed clients pick the release up on their next check (10 s after launch,
+   then every 6 h) or when the user clicks **Check for updates** in Settings.
+
+### Data folder
+
+The client keeps its profile in `%LOCALAPPDATA%\ARC-OSC Client` by default. The
+location is recorded in `%APPDATA%\ARC-OSC Client\data-location.json` and can be
+changed from **Settings → Data Folder**; the client copies the profile and restarts.
+
+`ARC_DATA_DIR` overrides both, which is what the tests use.
+
+### Code signing
+
+Builds are currently **unsigned**, so Windows SmartScreen warns on install. Update
+integrity does not depend on signing: `electron-updater` verifies the installer's
+`sha512` against `latest.yml`, fetched over HTTPS from GitHub.
+
+When a certificate is available, add it to the `win` block in `package.json` and set
+`publisherName` in `publish`. Do **not** set `publisherName` before the build is
+actually signed — electron-updater fails the update when it cannot verify a declared
+publisher.
 
 ---
 
@@ -281,13 +348,18 @@ The built application will be available in the `dist/win-unpacked/` folder. The 
 
 ### API Keys & Secrets
 
-Create a `secrets.json` file in the root directory using `secrets.example.json` as a template:
+Create a `secrets.json` file **in your data folder** (`%LOCALAPPDATA%\ARC-OSC Client`
+by default) using `secrets.example.json` as a template:
 
 ```json
 {
-  "hyperate_api_key": "your-hyperate-api-key-here"
+  "hyperate": { "apiKey": "your-hyperate-api-key-here" },
+  "openshock": { "apiToken": "your-openshock-api-token-here" }
 }
 ```
+
+`secrets.json` is no longer bundled into the build — it is user data and must never
+ship with the app.
 
 ### OSCGoesBrrr Configuration
 
@@ -418,14 +490,15 @@ ARC-Client/
 │       └── assets/      # Global styles
 ├── electron.vite.config.ts # Electron Vite build configuration
 ├── package.json         # Dependencies & scripts
-├── secrets.json         # API keys (user-created)
+├── secrets.example.json # Template for the user's secrets.json
 ├── tsconfig.json        # Shared TypeScript config
 ├── tsconfig.node.json   # Main/preload TypeScript config
 ├── tsconfig.web.json    # Renderer TypeScript config
 ├── Guides/              # User documentation
-├── userdata/            # Persistent user configuration
-└── dist/                # Built output (`win-unpacked`)
+└── dist/                # Built output (installer + win-unpacked)
 ```
+
+User data lives outside the repository, in `%LOCALAPPDATA%\ARC-OSC Client` by default.
 
 ---
 
