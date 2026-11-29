@@ -1,11 +1,9 @@
-import fs from 'node:fs'
-import path from 'node:path'
-import { app } from 'electron'
 import WebSocket from 'ws'
 import Database from 'better-sqlite3'
 import debug from '../../services/debugger'
 import configManager from '../../services/configManager'
 import { getDb } from '../../services/sqlDbService'
+import { loadSecrets, getSecretsCandidatePaths } from '../../services/secretsLoader'
 
 interface TrackerData {
   joinedAt: number
@@ -123,30 +121,15 @@ class HyperateAddon {
     }
   }
   getSecretsCandidatePaths(): string[] {
-    const candidatePaths = [
-      path.join(process.cwd(), 'secrets.json'),
-      path.join(app.getAppPath(), 'secrets.json'),
-      path.resolve(__dirname, '..', '..', '..', 'secrets.json')
-    ]
-    return [...new Set(candidatePaths)]
+    return getSecretsCandidatePaths()
   }
   loadSecrets(): HyperateSecrets | null {
-    try {
-      for (const secretsPath of this.getSecretsCandidatePaths()) {
-        if (!fs.existsSync(secretsPath)) {
-          continue
-        }
-        const secrets = JSON.parse(fs.readFileSync(secretsPath, 'utf8'))
-        if (secrets.hyperate && secrets.hyperate.apiKey) {
-          return secrets
-        }
-      }
+    const secrets = loadSecrets()
+    if (!secrets?.hyperate?.apiKey) {
       debug.warn('HypeRate API key not found in secrets.json')
       return null
-    } catch (error) {
-      debug.logError(`Failed to load HypeRate secrets: ${(error as Error).message}`)
-      return null
     }
+    return secrets as HyperateSecrets
   }
   loadConfig(): HyperateConfig {
     try {
