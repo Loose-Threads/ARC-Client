@@ -4,8 +4,10 @@ import { useRoute } from 'vue-router'
 import { useOscStatus } from './composables/useOscStatus'
 import { useServerConnection, type PanelInfo } from './composables/useServerConnection'
 import { useSettings } from './composables/useSettings'
+import { useUpdater } from './composables/useUpdater'
 import { useVRChatAPI } from './composables/useVRChatAPI'
 import CrashReportModal from './components/CrashReportModal.vue'
+import FirstRunDataDirModal from './components/FirstRunDataDirModal.vue'
 
 const route = useRoute()
 const extrasOpen = ref(false)
@@ -14,8 +16,11 @@ const vrchatOpen = ref(false)
 const {
   snowEnabled,
   runtimeDisplay,
+  clientVersion,
   toggleSnow
 } = useSettings()
+
+const { hasUpdate: updaterHasUpdate } = useUpdater()
 
 const {
   oscEnabled,
@@ -306,7 +311,10 @@ function linksBreakdown(panel: PanelInfo): string {
           </div>
         </div>
         <router-link to="/logs" class="btn btn-primary nav-link" :class="{ active: isActive('/logs') }">Logs</router-link>
-        <router-link to="/settings" class="btn btn-primary nav-link" :class="{ active: isActive('/settings') }">Settings</router-link>
+        <router-link to="/settings" class="btn btn-primary nav-link nav-link-with-badge" :class="{ active: isActive('/settings') }">
+          Settings
+          <span v-if="updaterHasUpdate" class="nav-update-dot" title="An update is available"></span>
+        </router-link>
       </div>
 
       <div v-if="isAuthenticated && isConnected" class="sidebar-section">
@@ -337,6 +345,10 @@ function linksBreakdown(panel: PanelInfo): string {
         <button class="btn" :class="isAuthenticated && isConnected ? 'btn-danger' : 'btn-success'" type="button" :disabled="loading" @click="handleAuth">
           {{ authButtonLabel }}
         </button>
+      </div>
+
+      <div class="sidebar-section sidebar-footer">
+        <span class="sidebar-version">v{{ clientVersion || '—' }}</span>
       </div>
     </div>
 
@@ -432,6 +444,9 @@ function linksBreakdown(panel: PanelInfo): string {
 
   <!-- Crash report modal — shown after an automatic restart -->
   <CrashReportModal />
+
+  <!-- First-run data folder prompt -->
+  <FirstRunDataDirModal />
 </template>
 
 <style scoped>
@@ -446,6 +461,34 @@ function linksBreakdown(panel: PanelInfo): string {
   font-weight: 700;
   text-transform: uppercase;
   font-size: 0.85em;
+}
+
+.nav-link-with-badge {
+  position: relative;
+}
+
+.nav-update-dot {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface-1, #1a1a1a);
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 8px;
+  text-align: center;
+}
+
+.sidebar-version {
+  font-size: 0.75em;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  letter-spacing: 0.04em;
 }
 
 .sidebar-status-header {
