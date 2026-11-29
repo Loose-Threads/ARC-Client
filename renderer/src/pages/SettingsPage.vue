@@ -28,7 +28,22 @@ const {
   handleAccentChange,
   handleResetAccent,
   handleRadiusChange,
-  handleReducedMotionChange
+  handleReducedMotionChange,
+  updaterStatus,
+  updaterBusy,
+  updaterHasUpdate,
+  updaterCanCheck,
+  updaterProgressLabel,
+  checkForUpdates,
+  downloadUpdate,
+  installUpdate,
+  openReleaseNotes,
+  handleUpdateChannelChange,
+  dataDir,
+  dataDirBusy,
+  dataDirMessage,
+  handleChooseDataDir,
+  handleOpenDataDir
 } = createSettingsPageState()
 </script>
 
@@ -110,6 +125,105 @@ const {
           <span>Reduce motion (disable animations/transitions)</span>
         </label>
       </div>
+    </div>
+
+    <div class="card">
+      <h3>Updates</h3>
+      <p class="description-text">
+        ARC-OSC Client updates itself from GitHub Releases. You are running
+        <strong> v{{ updaterStatus.currentVersion || '—' }}</strong>.
+      </p>
+
+      <div class="form-group">
+        <label for="update-channel">Release Channel</label>
+        <select id="update-channel" :value="updaterStatus.channel" @change="handleUpdateChannelChange">
+          <option value="stable">Stable — tested releases</option>
+          <option value="beta">Beta — early builds, may be unstable</option>
+        </select>
+        <small>Beta builds are published as prereleases and can change behaviour without notice.</small>
+      </div>
+
+      <div class="update-status-row">
+        <span class="update-state" :class="`update-state-${updaterStatus.state}`">
+          <template v-if="updaterStatus.state === 'checking'">Checking for updates…</template>
+          <template v-else-if="updaterStatus.state === 'available'">
+            Version {{ updaterStatus.availableVersion }} is available
+          </template>
+          <template v-else-if="updaterStatus.state === 'downloading'">
+            Downloading {{ updaterProgressLabel }}
+          </template>
+          <template v-else-if="updaterStatus.state === 'downloaded'">
+            Version {{ updaterStatus.availableVersion }} is ready to install
+          </template>
+          <template v-else-if="updaterStatus.state === 'up-to-date'">You are up to date</template>
+          <template v-else-if="updaterStatus.state === 'error'">
+            {{ updaterStatus.message || 'Update failed' }}
+          </template>
+          <template v-else-if="updaterStatus.state === 'unsupported'">
+            {{ updaterStatus.message || 'Updates are only available in an installed build' }}
+          </template>
+          <template v-else>Not checked yet</template>
+        </span>
+      </div>
+
+      <div v-if="updaterStatus.state === 'downloading'" class="update-progress">
+        <div class="update-progress-bar" :style="{ width: `${updaterStatus.percent}%` }"></div>
+      </div>
+
+      <div class="settings-action-row">
+        <button
+          class="btn btn-secondary"
+          type="button"
+          :disabled="!updaterCanCheck"
+          @click="checkForUpdates"
+        >
+          {{ updaterBusy && updaterStatus.state === 'checking' ? 'Checking…' : 'Check for updates' }}
+        </button>
+        <button
+          v-if="updaterStatus.state === 'available'"
+          class="btn btn-primary"
+          type="button"
+          :disabled="updaterBusy"
+          @click="downloadUpdate"
+        >
+          Download update
+        </button>
+        <button
+          v-if="updaterStatus.state === 'downloaded'"
+          class="btn btn-primary"
+          type="button"
+          @click="installUpdate"
+        >
+          Restart and install
+        </button>
+        <button
+          v-if="updaterHasUpdate"
+          class="btn btn-secondary"
+          type="button"
+          @click="openReleaseNotes"
+        >
+          Release notes
+        </button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Data Folder</h3>
+      <p class="description-text">
+        Your settings, database, logs and downloaded models live here. Moving it keeps your profile —
+        the client copies the data and restarts.
+      </p>
+      <div class="form-group">
+        <label>Current location</label>
+        <div class="data-dir-row">
+          <code class="data-dir-path">{{ dataDir || 'Resolving…' }}</code>
+          <button class="btn btn-secondary btn-small" type="button" @click="handleOpenDataDir">Open</button>
+        </div>
+      </div>
+      <button class="btn btn-secondary" type="button" :disabled="dataDirBusy" @click="handleChooseDataDir">
+        {{ dataDirBusy ? 'Choosing…' : 'Change data folder…' }}
+      </button>
+      <small v-if="dataDirMessage">{{ dataDirMessage }}</small>
     </div>
 
     <div class="card">

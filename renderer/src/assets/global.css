@@ -673,6 +673,65 @@ body {
     margin-bottom: var(--space-2);
 }
 
+/* ── Updates card ─────────────────────────────────────────────── */
+.update-status-row {
+    margin-bottom: var(--space-2);
+}
+
+.update-state {
+    display: inline-block;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-md);
+    background: var(--surface-3);
+    border-left: 4px solid var(--border-subtle);
+    font-size: 0.9em;
+    color: var(--text-primary);
+}
+
+.update-state-available,
+.update-state-downloaded {
+    border-left-color: var(--accent);
+}
+
+.update-state-error {
+    border-left-color: var(--danger, #e74c3c);
+}
+
+.update-state-unsupported {
+    color: var(--text-tertiary);
+}
+
+.update-progress {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--surface-3);
+    overflow: hidden;
+    margin-bottom: var(--space-2);
+}
+
+.update-progress-bar {
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.2s ease;
+}
+
+.data-dir-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.data-dir-path {
+    flex: 1;
+    padding: var(--space-1) var(--space-2);
+    background: var(--surface-3);
+    border-radius: var(--radius-md);
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    word-break: break-all;
+    color: var(--text-primary);
+}
+
 .stats-box {
     background: var(--surface-3);
     padding: var(--space-3);
