@@ -175,6 +175,13 @@ describe('crashReportStore', () => {
     assert.ok(report.nodeVersion);
   });
 
+  test('reports the PC client family so the server can bucket it', () => {
+    // The server records client_kind as NULL when this is absent, which
+    // renders as "Unknown" and hides desktop crashes from the PC filter.
+    const report = store.buildCrashReport({ crashType: 'renderer-gone', message: 'x' });
+    assert.equal(report.clientKind, 'PC');
+  });
+
   test('clearCrashReport removes the stored report', () => {
     store.writeCrashReport(store.buildCrashReport({ crashType: 'renderer-gone', message: 'x' }));
     assert.ok(store.readCrashReport());
