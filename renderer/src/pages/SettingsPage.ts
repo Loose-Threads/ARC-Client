@@ -12,6 +12,8 @@ import {
   type Density,
   type FontScale
 } from '../composables/useSettings'
+import { useUpdater, type UpdateChannel } from '../composables/useUpdater'
+import { useElectronAPI } from '../composables/useElectronAPI'
 
 const PRESET_OPTIONS: Array<{ value: ThemePreset; label: string; description: string }> = [
   { value: 'original', label: 'Original', description: 'Flat slate with classic blue accent' },
@@ -49,6 +51,59 @@ export function createSettingsPageState() {
   const memoryStats = ref<any>(null)
   const accentInput = ref(appearance.value.accent || '#3498db')
   const radiusInput = ref(appearance.value.radiusScale ?? 1)
+  const {
+    status: updaterStatus,
+    isBusy: updaterBusy,
+    hasUpdate: updaterHasUpdate,
+    canCheck: updaterCanCheck,
+    progressLabel: updaterProgressLabel,
+    checkForUpdates,
+    downloadUpdate,
+    installUpdate,
+    setChannel: setUpdateChannel,
+    openReleaseNotes
+  } = useUpdater()
+  const dataDir = ref('')
+  const dataDirBusy = ref(false)
+  const dataDirMessage = ref('')
+  const api = useElectronAPI()
+  void api.dataDirGet().then((dir: string) => {
+    dataDir.value = dir ?? ''
+  }).catch(() => { /* non-fatal: the card just shows an empty path */ })
+  async function handleChooseDataDir() {
+    if (dataDirBusy.value) return
+    dataDirBusy.value = true
+    dataDirMessage.value = ''
+    try {
+      const result = await api.dataDirChoose()
+      if (!result?.ok || !result.path) return
+      const confirmed = window.confirm(
+        `Move your ARC-OSC Client data to:\n\n${result.path}\n\n` +
+        'Your settings, database and models will be copied there and the client will restart. ' +
+        'The old folder is left untouched.'
+      )
+      if (!confirmed) return
+      dataDirMessage.value = 'Copying your data…'
+      const moved = await api.dataDirRelocate(result.path)
+      if (moved?.ok) {
+        dataDirMessage.value = 'Data copied. Restarting…'
+      } else {
+        dataDirMessage.value = moved?.error || 'Could not move the data folder.'
+      }
+    } catch (err) {
+      dataDirMessage.value = `Could not move the data folder: ${String(err)}`
+    } finally {
+      dataDirBusy.value = false
+    }
+  }
+  async function handleOpenDataDir() {
+    try {
+      await api.dataDirOpen()
+    } catch { /* opening the folder is best-effort */ }
+  }
+  async function handleUpdateChannelChange(e: Event) {
+    await setUpdateChannel((e.target as HTMLSelectElement).value as UpdateChannel)
+  }
   watch(serverUrl, (value) => {
     customUrl.value = value
   }, { immediate: true })
@@ -114,6 +169,23 @@ export function createSettingsPageState() {
     handleUpdateApplicationSettings,
     loadDebugStats,
     loadMemoryStats,
+    /* Updater */
+    updaterStatus,
+    updaterBusy,
+    updaterHasUpdate,
+    updaterCanCheck,
+    updaterProgressLabel,
+    checkForUpdates,
+    downloadUpdate,
+    installUpdate,
+    openReleaseNotes,
+    handleUpdateChannelChange,
+    /* Data directory */
+    dataDir,
+    dataDirBusy,
+    dataDirMessage,
+    handleChooseDataDir,
+    handleOpenDataDir,
     /* Appearance additions */
     appearance,
     PRESET_OPTIONS,
