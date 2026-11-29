@@ -52,7 +52,13 @@ const {
   openEditModal,
   closeEditModal,
   saveEdit,
-  formatLastUpdate
+  formatLastUpdate,
+  apiKeyInput,
+  apiKeyBusy,
+  apiKeyMessage,
+  apiKeySource,
+  saveApiKey,
+  clearApiKey
 } = createHyperatePageState()
 </script>
 
@@ -79,6 +85,35 @@ const {
           </div>
         </div>
       </div>
+    </div>
+
+    <div class="card">
+      <h3>API Key</h3>
+      <p class="description-text">
+        HypeRate needs your own API key. It is stored encrypted on this machine and is never
+        included in the app download.
+        <template v-if="apiKeySource === 'config'"> A key is saved.</template>
+        <template v-else-if="apiKeySource === 'secrets'"> Using a key from secrets.json.</template>
+      </p>
+      <div class="form-group">
+        <label for="hyperate-api-key">HypeRate API Key</label>
+        <input
+          id="hyperate-api-key"
+          v-model="apiKeyInput"
+          type="password"
+          autocomplete="off"
+          placeholder="Paste your HypeRate API key"
+          @keypress.enter="saveApiKey"
+        />
+        <small>Find it in your HypeRate account dashboard. Leave blank and press Clear to remove a saved key.</small>
+      </div>
+      <div class="settings-action-row">
+        <button class="btn btn-primary" type="button" :disabled="apiKeyBusy || !apiKeyInput.trim()" @click="saveApiKey">
+          {{ apiKeyBusy ? 'Saving…' : 'Save API Key' }}
+        </button>
+        <button class="btn btn-secondary" type="button" :disabled="apiKeyBusy" @click="clearApiKey">Clear</button>
+      </div>
+      <small v-if="apiKeyMessage">{{ apiKeyMessage }}</small>
     </div>
 
     <div class="card">
