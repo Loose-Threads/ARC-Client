@@ -10,12 +10,13 @@
     "@kutalia/whisper-node-addon": "^1.1.0",
     "better-sqlite3": "^12.10.0",
     "bonjour-service": "^1.3.0",
+    "electron-updater": "^6.8.11",
     "extract-zip": "^2.0.1",
     "osc": "2.4.5",
+    "parser": "^0.1.1",
     "portfinder": "^1.0.38",
     "socket.io-client": "4.7.4",
     "tail": "^0.1.0",
-    "parser": "^0.1.1",
     "vrchat": "^2.20.5",
     "vue": "^3.5.30",
     "vue-router": "^4.6.4",
@@ -25,7 +26,8 @@
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
     "prebuild": "node scripts/prepare-whisper-libs.mjs || node -e \"console.log('[prepare-whisper-libs] no-op: addon resolves via node_modules + asarUnpack')\"",
-    "build": "electron-vite build && electron-builder --dir",
+    "build": "electron-vite build && electron-builder",
+    "build:dir": "electron-vite build && electron-builder --dir",
     "smoke:whisper": "node scripts/smoke-whisper-worker.mjs",
     "test:oscquery": "node --test tests/test-oscquery.cjs",
     "test:crashreport": "node --test tests/test-crash-report.cjs",
@@ -53,7 +55,6 @@
     "files": [
       "out/**/*",
       "Assets/**/*",
-      "secrets.json",
       "package.json",
       "!node_modules/**/*.md",
       "!node_modules/**/*.txt",
@@ -76,16 +77,29 @@
       "**/node_modules/@kutalia/whisper-node-addon/**/*",
       "**/out/main/whisper-worker.js"
     ],
-    "extraResources": [
-      {
-        "from": "build/bundledLibs",
-        "to": "../bundledLibs"
-      },
-      "userdata"
-    ],
     "win": {
-      "target": "dir",
+      "target": [
+        "nsis"
+      ],
       "icon": "Assets/ARC.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ARC-OSC Client",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "ARC-OSC-Client-Setup-${version}.${ext}"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "Loose-Threads",
+      "repo": "ARC-Client",
+      "releaseType": "release"
     },
     "compression": "maximum"
   }
