@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
 import debug from './debugger'
-import { encryptData, decryptData } from './encryption'
+import { encryptData, decryptData, decryptDataWithMigration } from './encryption'
 
 interface AppSettings {
   enableWebSocketForwarding: boolean
@@ -20,6 +20,7 @@ interface AppSettings {
   savedOpenShockSessionCookie: string
   savedOpenShockPassword: string
   openShockSessionUsername: string
+  updateChannel?: 'stable' | 'beta'
   [key: string]: unknown
 }
 
@@ -294,6 +295,7 @@ class ConfigManager {
     this.config = { ...this.defaultConfig }
     debug.info(`Config file path: ${this.configFile}`)
     this.loadConfig()
+    this.migrateEncryptedSecrets()
   }
   loadConfig(): AppConfig {
     try {
@@ -327,6 +329,37 @@ class ConfigManager {
       debug.logError(`Error saving config: ${(error as Error).message}`)
       return false
     }
+  }
+  /**
+   * Re-encrypt any secret that was written with a legacy key material
+   * (pre data-relocation builds). Runs once at startup; a value that
+   * already decrypts with the current key is left untouched, so this is
+   * idempotent and costs nothing after the first successful pass.
+   */
+  migrateEncryptedSecrets(): number {
+    const settings = this.config.appSettings
+    if (!settings) return 0
+    const fields = [
+      'savedPassword',
+      'savedOpenShockToken',
+      'savedOpenShockSessionCookie',
+      'savedOpenShockPassword'
+    ] as const
+    let migrated = 0
+    for (const field of fields) {
+      const stored = settings[field]
+      if (typeof stored !== 'string' || !stored) continue
+      const result = decryptDataWithMigration(stored)
+      if (result.migrated) {
+        settings[field] = result.migrated
+        migrated++
+      }
+    }
+    if (migrated > 0) {
+      debug.info(`Re-encrypted ${migrated} stored secret(s) with the current key`)
+      this.saveConfig()
+    }
+    return migrated
   }
   getConfig(): AppConfig {
     return { ...this.config }
@@ -374,7 +407,8 @@ class ConfigManager {
       savedOpenShockToken: this.config.appSettings?.savedOpenShockToken || '',
       savedOpenShockSessionCookie: this.config.appSettings?.savedOpenShockSessionCookie || '',
       savedOpenShockPassword: this.config.appSettings?.savedOpenShockPassword || '',
-      openShockSessionUsername: this.config.appSettings?.openShockSessionUsername || ''
+      openShockSessionUsername: this.config.appSettings?.openShockSessionUsername || '',
+      updateChannel: this.config.appSettings?.updateChannel === 'beta' ? 'beta' : 'stable'
     }
   }
   updateAppSettings(settings: Partial<AppSettings> & { logLevel?: string }): boolean {
@@ -414,6 +448,9 @@ class ConfigManager {
     }
     if (settings.snowEnabled !== undefined) {
       this.config.appSettings.snowEnabled = settings.snowEnabled
+    }
+    if (settings.updateChannel === 'stable' || settings.updateChannel === 'beta') {
+      this.config.appSettings.updateChannel = settings.updateChannel
     }
     debug.info(`Final app settings`)
     const saveResult = this.saveConfig()
