@@ -28,6 +28,10 @@ export interface CrashReport {
   message: string
   stack: string | null
   appVersion: string
+  // Client family for the server's per-family crash views. The server
+  // records NULL when this is absent, which renders as "Unknown" and
+  // hides desktop crashes from the PC filter.
+  clientKind: string
   platform: string
   arch: string
   electronVersion: string
@@ -77,6 +81,7 @@ export function buildCrashReport(input: {
     message: input.message ?? 'No further details were reported.',
     stack: input.stack ?? null,
     appVersion,
+    clientKind: 'PC',
     platform: process.platform,
     arch: process.arch,
     electronVersion: process.versions.electron ?? 'unknown',
