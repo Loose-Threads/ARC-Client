@@ -94,11 +94,6 @@ const router = createRouter({
       component: () => import('./pages/AutoInviterPage.vue')
     },
     {
-      path: '/xsoverlay',
-      name: 'xsoverlay',
-      component: () => import('./pages/XSOverlayPage.vue')
-    },
-    {
       path: '/soundboard',
       name: 'soundboard',
       component: () => import('./pages/SoundBoardPage.vue')

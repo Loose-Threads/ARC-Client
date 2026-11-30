@@ -732,6 +732,209 @@ body {
     color: var(--text-primary);
 }
 
+/* ── Notifications card ───────────────────────────────────────── */
+.notif-action-row {
+    display: flex;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: var(--space-3);
+}
+
+.notif-section-title {
+    margin: var(--space-5) 0 var(--space-2);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
+}
+
+.notif-target {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    margin-bottom: var(--space-2);
+    background: var(--surface-2);
+    border: var(--hairline) solid var(--border-subtle);
+    border-radius: var(--radius-md);
+}
+
+.notif-target-state {
+    font-size: var(--font-size-sm);
+    color: var(--text-tertiary);
+}
+
+.notif-target-state.connected {
+    color: var(--color-success);
+}
+
+.notif-target-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-left: auto;
+}
+
+.notif-port {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: var(--font-size-sm);
+    color: var(--text-secondary);
+}
+
+.notif-port input {
+    width: 84px;
+    padding: var(--space-1) var(--space-2);
+    border: 2px solid var(--input-border);
+    border-radius: var(--radius-sm);
+    background: var(--input-bg);
+    color: var(--input-text);
+    font-family: var(--font-sans);
+    font-size: var(--font-size-sm);
+}
+
+.notif-port input:focus {
+    outline: none;
+    border-color: var(--input-focus-border);
+}
+
+.notif-suboptions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+    padding-left: var(--space-5);
+    border-left: 2px solid var(--border-default);
+    margin-left: var(--space-1);
+}
+
+.notif-sources {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.notif-check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--font-size-sm);
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.notif-check input[type='checkbox'] {
+    accent-color: var(--accent);
+}
+
+.notif-slider-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-2);
+}
+
+.notif-slider-row > label {
+    min-width: 80px;
+    font-size: var(--font-size-sm);
+    color: var(--text-secondary);
+}
+
+.notif-slider-row input[type='range'] {
+    flex: 1;
+    accent-color: var(--accent);
+}
+
+.notif-slider-value {
+    min-width: 48px;
+    text-align: right;
+    font-size: var(--font-size-sm);
+    color: var(--text-tertiary);
+}
+
+.notif-log-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+    padding: 0;
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
+}
+
+.notif-log-toggle:hover {
+    color: var(--text-primary);
+}
+
+.notif-log-toggle .arrow {
+    display: inline-block;
+    transform: rotate(0deg);
+    transition: transform var(--transition-fast);
+}
+
+.notif-log-toggle.expanded .arrow {
+    transform: rotate(90deg);
+}
+
+.notif-log {
+    max-height: 320px;
+    overflow-y: auto;
+    margin-top: var(--space-2);
+    border: var(--hairline) solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+}
+
+.notif-empty {
+    padding: var(--space-4);
+    text-align: center;
+    font-size: var(--font-size-sm);
+    color: var(--text-tertiary);
+}
+
+.notif-entry {
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: var(--hairline) solid var(--border-subtle);
+}
+
+.notif-entry:last-child {
+    border-bottom: none;
+}
+
+.notif-entry-icon {
+    flex: 0 0 auto;
+}
+
+.notif-entry-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.notif-entry-text {
+    font-size: var(--font-size-sm);
+    color: var(--text-primary);
+    white-space: pre-line;
+    word-break: break-word;
+}
+
+.notif-entry-meta {
+    font-size: var(--font-size-sm);
+    color: var(--text-tertiary);
+    font-family: var(--font-mono);
+}
+
 .stats-box {
     background: var(--surface-3);
     padding: var(--space-3);

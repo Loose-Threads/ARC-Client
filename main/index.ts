@@ -19,7 +19,7 @@ import OSCLeashAddon from './containers/oscleash/oscleash'
 import VRChatAPIContainer from './containers/vrchat-api/vrchat-api'
 import OscGoesBrrrAddon from './containers/oscgoesbrrr/oscgoesbrrr'
 import AutoStatusContainer from './containers/autostatus/autostatus'
-import XSOverlayAddon from './containers/xsoverlay/xsoverlay'
+import NotificationService from './containers/notifications/notificationService'
 import Calendar from './containers/calendar/calendar'
 import OpenShock from './containers/openshock/openshock'
 import ARCLink from './containers/arclink/arclink'
@@ -41,7 +41,7 @@ let oscLeashAddon: any
 let vrchatApiContainer: any
 let oscGoesBrrrAddon: any
 let autoStatusContainer: any
-let xsOverlayAddon: any
+let notificationService: NotificationService | null = null
 let calendarContainer: any
 let openShockContainer: any
 let arcLinkContainer: any
@@ -336,7 +336,7 @@ function initWebSocket() {
     wsManager.setModuleAccessors({
       getEnabledModules: () => {
         const mods: string[] = []
-        if (xsOverlayAddon?.isEnabled?.()) mods.push('xs-overlay')
+        if (notificationService?.isEnabled?.()) mods.push('notifications')
         if (hyperateAddon?.isEnabled?.()) mods.push('hyperate')
         if (whisperAddon?.isEnabled?.()) mods.push('whisper')
         if (oscLeashAddon?.isEnabled?.()) mods.push('osc-leash')
@@ -399,9 +399,7 @@ function initWebSocket() {
       sendToRenderer('websocket-avatar-change', data)
       const displayName = data.name ? `${data.name} (${data.id})` : data.id
       debug.logWebSocketConnection(`Avatar changed: ${displayName} for user ${data.username || 'Unknown'}`)
-      if (xsOverlayAddon && xsOverlayAddon.isEnabled()) {
-        xsOverlayAddon.handleAvatarChange(data)
-      }
+      notificationService?.handleAvatarChange(data)
     })
     wsManager.on('avatar-state-confirmed', (data: any) => {
       sendToRenderer('websocket-avatar-state-confirmed', data)
@@ -414,9 +412,7 @@ function initWebSocket() {
     })
     wsManager.on('panel-connections-update', (data: any) => {
       sendToRenderer('websocket-panel-connections-update', data)
-      if (xsOverlayAddon && xsOverlayAddon.isEnabled()) {
-        xsOverlayAddon.handlePanelConnectionsUpdate(data)
-      }
+      notificationService?.handlePanelConnectionsUpdate(data)
     })
     wsManager.on('feedback-update', (data: any) => {
       sendToRenderer('feedback-update', data)
@@ -464,16 +460,13 @@ function initWebSocket() {
     // Handle server-sent notice/banner
     wsManager.on('notice', (data: any) => {
       sendToRenderer('notice-banner', data)
-      // Mirror staff notifications (and any other server notice) as an
-      // XSOverlay popup in VRChat when the addon is running. Best-effort:
-      // a failed WS send must never break the in-app banner path.
+      // Mirror staff notifications (and any other server notice) to the
+      // enabled VR overlay targets. Best-effort: a failed WS send must
+      // never break the in-app banner path.
       try {
-        if (xsOverlayAddon && xsOverlayAddon.isEnabled() && data?.title && data?.body) {
-          const timeoutSec = Math.max(3, Math.ceil((typeof data.ttlMs === 'number' ? data.ttlMs : 8000) / 1000))
-          xsOverlayAddon.sendNotification(String(data.title), String(data.body), { timeout: timeoutSec })
-        }
+        notificationService?.handleServerNotice(data)
       } catch (err) {
-        debug.warn(`XSOverlay notify forward failed: ${(err as Error).message}`)
+        debug.warn(`Notification forward failed: ${(err as Error).message}`)
       }
     })
     // Server says a newer release exists. The client updates itself from
@@ -2372,10 +2365,12 @@ ipcMain.handle('openshock-get-control-logs', async (_event, limit: number = 50, 
     return []
   }
 })
-ipcMain.handle('xsoverlay-get-notification-logs', async (_event, limit: number = 50, offset: number = 0) => {
+ipcMain.handle('notifications-get-logs', async (_event, limit: number = 50, offset: number = 0) => {
   try {
     const db = getDb()
-    return db.prepare('SELECT * FROM xs_overlay_notification_log ORDER BY recorded_at DESC LIMIT ? OFFSET ?').all(limit, offset)
+    // recorded_at has 1s resolution, so same-second entries need the id
+    // tiebreak or the newest notification renders below older ones.
+    return db.prepare('SELECT * FROM notification_log ORDER BY recorded_at DESC, id DESC LIMIT ? OFFSET ?').all(limit, offset)
   } catch (error: any) {
     debug.error(`Failed to get notification logs: ${error.message}`)
     return []
@@ -2398,81 +2393,66 @@ ipcMain.handle('arclink-get-status', async () => {
   if (!arcLinkContainer) return { success: false, error: 'Not initialized' }
   return arcLinkContainer.getStatus()
 })
-// XS Overlay IPC handlers
-ipcMain.handle('xsoverlay-get-status', () => {
-  if (xsOverlayAddon) {
-    return xsOverlayAddon.getStatus()
-  }
-  return { enabled: false, connected: false, xsOverlayRunning: false, config: null, notificationLog: [] }
+// Notifications IPC handlers
+ipcMain.handle('notifications-get-status', () => {
+  if (notificationService) return notificationService.getStatus()
+  return null
 })
-ipcMain.handle('xsoverlay-start', () => {
+ipcMain.handle('notifications-start', () => {
   try {
-    if (!xsOverlayAddon) {
-      return { success: false, error: 'XS Overlay addon not initialized' }
-    }
-    const result = xsOverlayAddon.start()
+    if (!notificationService) return { success: false, error: 'Notification service not initialized' }
+    const result = notificationService.start()
     wsManager?.notifyModuleToggled()
     return { success: result }
   } catch (error: any) {
-    debug.error(`Failed to start XS Overlay addon: ${error.message}`)
+    debug.error(`Failed to start notifications: ${error.message}`)
     return { success: false, error: error.message }
   }
 })
-ipcMain.handle('xsoverlay-stop', () => {
+ipcMain.handle('notifications-stop', () => {
   try {
-    if (xsOverlayAddon) {
-      xsOverlayAddon.stop()
-    }
+    notificationService?.stop()
     wsManager?.notifyModuleToggled()
     return { success: true }
   } catch (error: any) {
-    debug.error(`Failed to stop XS Overlay addon: ${error.message}`)
+    debug.error(`Failed to stop notifications: ${error.message}`)
     return { success: false, error: error.message }
   }
 })
-ipcMain.handle('xsoverlay-get-config', () => {
+ipcMain.handle('notifications-update-config', (_event, patch: unknown) => {
   try {
-    if (xsOverlayAddon) {
-      return xsOverlayAddon.getConfig()
-    }
-    return null
+    if (!notificationService) return { success: false, error: 'Notification service not initialized' }
+    return { success: notificationService.updateConfig(patch) }
   } catch (error: any) {
-    debug.error(`Failed to get XS Overlay config: ${error.message}`)
-    return null
-  }
-})
-ipcMain.handle('xsoverlay-update-config', (_event, newConfig: any) => {
-  try {
-    if (!xsOverlayAddon) {
-      return { success: false, error: 'XS Overlay addon not initialized' }
-    }
-    const result = xsOverlayAddon.updateConfig(newConfig)
-    return { success: result }
-  } catch (error: any) {
-    debug.error(`Failed to update XS Overlay config: ${error.message}`)
+    debug.error(`Failed to update notification config: ${error.message}`)
     return { success: false, error: error.message }
   }
 })
-ipcMain.handle('xsoverlay-get-autostart', () => {
+ipcMain.handle('notifications-test', (_event, target: 'xsOverlay' | 'ovrToolkit') => {
   try {
-    const appSettings = configManager.getAppSettings()
-    return { enabled: appSettings.xsOverlayAutostart || false }
+    if (!notificationService) return { success: false, error: 'Notification service not initialized' }
+    const sent = notificationService.sendTest(target)
+    return { success: sent, error: sent ? undefined : 'Target not connected' }
   } catch (error: any) {
-    debug.error(`Failed to get XS Overlay autostart setting: ${error.message}`)
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('notifications-get-autostart', () => {
+  try {
+    return { enabled: configManager.getAppSettings().notificationsAutostart || false }
+  } catch (error: any) {
+    debug.error(`Failed to get notifications autostart: ${error.message}`)
     return { enabled: false }
   }
 })
-ipcMain.handle('xsoverlay-set-autostart', (_event, enabled: boolean) => {
+ipcMain.handle('notifications-set-autostart', (_event, enabled: boolean) => {
   try {
-    const result = configManager.updateAppSettings({ xsOverlayAutostart: enabled })
-    if (result) {
-      debug.info(`XS Overlay autostart ${enabled ? 'enabled' : 'disabled'}`)
-      return { success: true, enabled }
-    } else {
-      throw new Error('Failed to save autostart setting')
-    }
+    const result = configManager.updateAppSettings({ notificationsAutostart: enabled })
+    if (!result) throw new Error('Failed to save autostart setting')
+    debug.info(`Notifications autostart ${enabled ? 'enabled' : 'disabled'}`)
+    return { success: true, enabled }
   } catch (error: any) {
-    debug.error(`Failed to set XS Overlay autostart: ${error.message}`)
+    debug.error(`Failed to set notifications autostart: ${error.message}`)
     return { success: false, error: error.message }
   }
 })
@@ -2545,7 +2525,7 @@ app.whenReady().then(async () => {
   // emitter to read the local VRChat user id + drain the queue
   // after the WebSocket (re)connects.
   ;(globalThis as any).__arc_auto_status_container = autoStatusContainer
-  xsOverlayAddon = new XSOverlayAddon()
+  notificationService = new NotificationService()
   calendarContainer = new Calendar()
   openShockContainer = new OpenShock()
   arcLinkContainer = new ARCLink()
@@ -2622,6 +2602,26 @@ app.whenReady().then(async () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('ogb-status-update', status)
     }
+    // Mirror device batteries onto the OVR Toolkit wristwatch. The service
+    // no-ops unless that target and battery reporting are both enabled.
+    try {
+      const devices = Array.isArray(status?.devices) ? status.devices : []
+      const reports = devices
+        .filter((d: any) => typeof d?.batteryLevel === 'number' && d?.id)
+        .map((d: any) => ({
+          key: `ARC-${d.id}`,
+          value: Math.max(0, Math.min(1, d.batteryLevel / 100)),
+          // A device only appears in this list while Intiface reports it,
+          // so its presence is the per-device connected signal. When the
+          // bridge itself is down the list is stale — report unknown (3).
+          state: status?.connected ? 1 : 3,
+          // 3 = tracker. iconType 4 (custom) would require a PNG payload.
+          iconType: 3
+        }))
+      if (reports.length) notificationService?.reportBatteries(reports)
+    } catch (err) {
+      debug.warn(`Battery mirror failed: ${(err as Error).message}`)
+    }
   })
   // Set up AutoStatus callbacks and start
   autoStatusContainer.setStatusChangeCallback((status: any) => {
@@ -2630,15 +2630,15 @@ app.whenReady().then(async () => {
     }
   })
   autoStatusContainer.start(vrchatApiContainer)
-  // Set up XS Overlay status and notification callbacks
-  xsOverlayAddon.setStatusChangeCallback((status: any) => {
+  // Set up notification status and log callbacks
+  notificationService.setStatusChangeCallback((status) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('xsoverlay-status', status)
+      mainWindow.webContents.send('notifications-status', status)
     }
   })
-  xsOverlayAddon.setNotificationLogCallback((entry: any) => {
+  notificationService.setNotificationLogCallback((entry) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('xsoverlay-notification', entry)
+      mainWindow.webContents.send('notifications-notification', entry)
     }
   })
   // Set up pipeline event forwarding
@@ -2667,10 +2667,9 @@ app.whenReady().then(async () => {
     oscEnabled = true
     debug.info('OSC autostart enabled from saved config')
   }
-  // Start XS Overlay if autostart is enabled
-  if (appSettings.xsOverlayAutostart && !xsOverlayAddon.isEnabled()) {
-    debug.info('Starting XS Overlay addon based on autostart setting...')
-    xsOverlayAddon.start()
+  if (appSettings.notificationsAutostart && !notificationService.isEnabled()) {
+    debug.info('Starting notifications based on autostart setting...')
+    notificationService.start()
   }
   const needsOscForAutostart = appSettings.hyperateAutostart || appSettings.oscleashAutostart
   // Wait for main window to finish loading
@@ -2956,15 +2955,15 @@ function cleanup(source = 'unknown') {
     whisperAddon = null
   }
   try {
-    if (xsOverlayAddon) {
-      debug.info('Stopping XS Overlay addon during cleanup...')
-      xsOverlayAddon.destroy()
-      xsOverlayAddon = null
-      debug.info('XS Overlay addon cleanup completed')
+    if (notificationService) {
+      debug.info('Stopping notifications during cleanup...')
+      notificationService.destroy()
+      notificationService = null
+      debug.info('Notification cleanup completed')
     }
   } catch (error: any) {
-    debug.error(`Error stopping XS Overlay addon: ${error.message}`)
-    xsOverlayAddon = null
+    debug.error(`Error stopping notifications: ${error.message}`)
+    notificationService = null
   }
   try {
     if (vrchatApiContainer) {

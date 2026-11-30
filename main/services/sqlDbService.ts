@@ -80,14 +80,15 @@ export function initDb(): void {
       );
       CREATE INDEX IF NOT EXISTS idx_os_ctrl_time ON openshock_control_log(recorded_at);
 
-      CREATE TABLE IF NOT EXISTS xs_overlay_notification_log (
+      CREATE TABLE IF NOT EXISTS notification_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         title TEXT NOT NULL,
         content TEXT NOT NULL,
         type TEXT NOT NULL,
+        delivered TEXT NOT NULL DEFAULT '',
         recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now'))
       );
-      CREATE INDEX IF NOT EXISTS idx_xso_time ON xs_overlay_notification_log(recorded_at);
+      CREATE INDEX IF NOT EXISTS idx_notif_time ON notification_log(recorded_at);
     `)
     debug.info('[SqlDbService] Opened database at ' + dbPath + ' (tables ready)')
   } catch (error) {
