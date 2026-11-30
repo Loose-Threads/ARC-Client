@@ -124,19 +124,17 @@ class HyperateAddon {
     return getSecretsCandidatePaths()
   }
   loadSecrets(): HyperateSecrets | null {
-    // Priority: saved encrypted key > secrets.json.
-    //
-    // secrets.json is deliberately NOT bundled into the build (it would ship
-    // the developer's key to every user), so an installed user has no file to
-    // edit. The key they enter in Settings is stored encrypted in config.json
-    // and must win here, otherwise HypeRate is unusable after install.
+    // The app's shared HypeRate key is baked into the build via
+    // secrets.json (listed in build.files, read from inside the asar).
+    // A key saved in config.json overrides it, which is what the legacy
+    // saved-key path and any future per-user override would use.
     const savedKey = configManager.getSavedHyperateApiKey()
     if (savedKey) {
       return { hyperate: { apiKey: savedKey } }
     }
     const secrets = loadSecrets()
     if (!secrets?.hyperate?.apiKey) {
-      debug.warn('HypeRate API key not set (Settings → Integrations, or secrets.json)')
+      debug.warn('HypeRate API key not found in the bundled secrets.json')
       return null
     }
     return secrets as HyperateSecrets
@@ -185,7 +183,7 @@ class HyperateAddon {
   start(oscService: OscService | null = null): boolean {
     this.secrets = this.loadSecrets()
     if (!this.secrets || !this.secrets.hyperate || !this.secrets.hyperate.apiKey) {
-      debug.logError('Cannot start HypeRate: no API key set (Settings → Integrations, or secrets.json)')
+      debug.logError('Cannot start HypeRate: no API key in the bundled secrets.json')
       return false
     }
     if (this.enabled) {

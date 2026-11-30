@@ -1683,33 +1683,6 @@ ipcMain.handle('hyperate-set-autostart', (_event, enabled: boolean) => {
     return { success: false, error: error.message }
   }
 })
-// HypeRate API key. secrets.json is not bundled into the build, so an
-// installed user supplies their own key here; it is stored encrypted in
-// config.json and takes priority over any secrets.json on disk.
-ipcMain.handle('hyperate-get-api-key-state', () => {
-  try {
-    const saved = configManager.getSavedHyperateApiKey()
-    return { hasKey: !!saved || !!(hyperateAddon && hyperateAddon.getStatus().hasApiKey), source: saved ? 'config' : 'secrets' }
-  } catch (error: any) {
-    debug.error(`Failed to read HypeRate API key state: ${error.message}`)
-    return { hasKey: false, source: 'none' }
-  }
-})
-ipcMain.handle('hyperate-set-api-key', (_event, apiKey: string) => {
-  try {
-    const trimmed = typeof apiKey === 'string' ? apiKey.trim() : ''
-    const ok = configManager.setSavedHyperateApiKey(trimmed)
-    if (!ok) throw new Error('Failed to save HypeRate API key')
-    // Re-read so a running addon picks the new key up on its next start
-    // without requiring an app restart.
-    if (hyperateAddon) hyperateAddon.loadSecrets()
-    sendToRenderer('hyperate-update', { type: 'status', ...hyperateAddon?.getStatus() })
-    return { success: true, hasKey: !!trimmed }
-  } catch (error: any) {
-    debug.error(`Failed to set HypeRate API key: ${error.message}`)
-    return { success: false, error: error.message }
-  }
-})
 // HypeRate history IPC handlers
 ipcMain.handle('hyperate-get-history', (_event, trackerId: string, fromMs: number, toMs: number, maxPoints?: number) => {
   try {
