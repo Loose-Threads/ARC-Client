@@ -30,6 +30,8 @@
     "build:dir": "electron-vite build && electron-builder --dir",
     "smoke:whisper": "node scripts/smoke-whisper-worker.mjs",
     "feed": "node scripts/serve-update-feed.mjs",
+    "release": "node scripts/publish-release.mjs",
+    "release:beta": "node scripts/publish-release.mjs --beta",
     "test:oscquery": "node --test tests/test-oscquery.cjs",
     "test:crashreport": "node --test tests/test-crash-report.cjs",
     "pack": "electron-builder --dir",

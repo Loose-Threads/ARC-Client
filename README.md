@@ -298,17 +298,53 @@ unset — a normal install always uses GitHub.
 
 ### Releasing
 
-1. Bump `version` in `package.json`.
-2. `npm run build`.
-3. Create a GitHub release tagged `v<version>` and upload:
-   - `ARC-OSC-Client-Setup-<version>.exe`
-   - `latest.yml`
-   - `ARC-OSC-Client-Setup-<version>.exe.blockmap`
+```powershell
+# 1. Bump "version" in package.json
+# 2. Build (writes the installer, latest.yml and the .blockmap into dist/)
+npm run build
 
-   For a beta, publish it as a **prerelease** and upload the manifest as `beta.yml`
-   instead of `latest.yml` — a stable release must never overwrite the beta feed.
-4. Installed clients pick the release up on their next check (10 s after launch,
-   then every 6 h) or when the user clicks **Check for updates** in Settings.
+# 3. Publish — uploads the artifacts AND the manifest, then verifies it
+npm run release          # stable
+npm run release:beta     # prerelease
+```
+
+`npm run release` is `scripts/publish-release.mjs`. It refuses to publish when
+`latest.yml` is missing or describes a different version than `package.json`,
+and it re-reads the release afterwards to confirm the manifest actually landed.
+
+**The manifest is not optional.** `electron-updater` fetches `latest.yml` from
+the release to learn the version and verify the installer's `sha512`. Publishing
+the installer alone leaves every installed client reporting
+`Cannot find latest.yml ... 404`. The build produces the file; the release step
+must upload it.
+
+You can do it by hand with `gh` instead, as long as all three files go up:
+
+```powershell
+gh release create v<version> `
+  "dist/ARC-OSC-Client-Setup-<version>.exe" `
+  "dist/latest.yml" `
+  "dist/ARC-OSC-Client-Setup-<version>.exe.blockmap" `
+  --title "ARC-OSC Client <version>" --generate-notes
+```
+
+#### Channels
+
+The manifest filename the client requests is derived from the **release tag's
+prerelease component**, not from the client's channel setting:
+
+| Tag | Requests | Fallback |
+|---|---|---|
+| `v0.95.0` | `latest.yml` | none — missing is fatal |
+| `v0.95.0-beta.1` | `beta.yml` | falls back to `latest.yml` |
+
+So a beta tag should ideally be `v<version>-beta.N`. `npm run release:beta`
+uploads the manifest as **both** `latest.yml` and `beta.yml`, so either path
+resolves, and marks the release `--prerelease --latest=false` so stable clients
+are never offered it.
+
+Installed clients pick a release up on their next check (10 s after launch, then
+every 6 h) or when the user clicks **Check for updates** in Settings.
 
 ### Data folder
 
