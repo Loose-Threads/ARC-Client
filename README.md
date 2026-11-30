@@ -204,6 +204,28 @@ Connect Bluetooth haptic devices (via Buttplug.io/Intiface Central) to your VRCh
 
 </details>
 
+### 🔔 VR Overlay Notifications
+Send app notifications into VR. Configured in **Settings → Notifications**; there is no
+longer a separate XS Notifications page.
+
+Two independent delivery targets — enable either or both:
+
+| Target | Default port | Endpoint |
+|---|---|---|
+| **XSOverlay** | 42070 | `ws://localhost:42070/?client=ARC-Client` |
+| **OVR Toolkit** | 11450 | `ws://127.0.0.1:11450/api` |
+
+Notification sources (each toggleable): panel connections/disconnections, avatar changes,
+and server notices from staff. Duration, opacity and volume apply to XSOverlay; OVR Toolkit
+owns its own popup appearance.
+
+OVR Toolkit extras: mirror the notification onto the **wristwatch** (persists until
+dismissed), and report **OscGoesBrrr device batteries** to the wristwatch.
+
+Each target reconnects on its own, so launching the overlay app after ARC-Client still
+connects. The recent-notification log in Settings shows which targets accepted each
+delivery. See the [OVR Toolkit WebSocket spec](https://wiki.ovrtoolkit.co.uk/#/Websocket).
+
 ### 💬 Feedback System
 Built-in feedback system to communicate directly with the development team. Submit bug reports, feature requests, or general feedback without leaving the app.
 

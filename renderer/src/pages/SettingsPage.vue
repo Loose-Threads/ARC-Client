@@ -43,7 +43,25 @@ const {
   dataDirBusy,
   dataDirMessage,
   handleChooseDataDir,
-  handleOpenDataDir
+  handleOpenDataDir,
+  notificationsStatus,
+  notificationsAutostart,
+  notificationLogs,
+  notificationLogOpen,
+  notificationTestMessage,
+  toggleNotifications,
+  toggleNotificationsAutostart,
+  toggleNotificationSource,
+  toggleNotificationTarget,
+  toggleOvrOption,
+  handleNotificationSlider,
+  handleNotificationPort,
+  sendNotificationTest,
+  notificationTargetLabel,
+  notificationStatusText,
+  notificationStatusClass,
+  notificationIcon,
+  notificationTime
 } = createSettingsPageState()
 </script>
 
@@ -224,6 +242,128 @@ const {
         {{ dataDirBusy ? 'Choosing…' : 'Change data folder…' }}
       </button>
       <small v-if="dataDirMessage">{{ dataDirMessage }}</small>
+    </div>
+
+    <div class="card">
+      <h3>Notifications</h3>
+      <p class="description-text">
+        Send app notifications to a VR overlay. Enable either target or both — each connects
+        independently and reconnects when you launch the overlay app.
+      </p>
+      <div class="connection-status">
+        <span class="status-indicator" :class="notificationStatusClass()"></span>
+        <span>{{ notificationStatusText() }}</span>
+      </div>
+      <div class="notif-action-row">
+        <button class="btn btn-primary" type="button" @click="toggleNotifications">
+          {{ notificationsStatus.enabled ? 'Stop' : 'Start' }}
+        </button>
+        <div class="autostart-toggle-container">
+          <span class="autostart-label">Auto-start:</span>
+          <div class="autostart-toggle-slider" role="button" tabindex="0" @click="toggleNotificationsAutostart" @keyup.enter="toggleNotificationsAutostart" @keyup.space.prevent="toggleNotificationsAutostart">
+            <div class="autostart-toggle-option disabled" :class="{ active: !notificationsAutostart }">Disabled</div>
+            <div class="autostart-toggle-option enabled" :class="{ active: notificationsAutostart }">Enabled</div>
+          </div>
+        </div>
+      </div>
+
+      <h4 class="notif-section-title">Targets</h4>
+      <div class="notif-target">
+        <label class="notif-check">
+          <input type="checkbox" :checked="notificationsStatus.config.xsOverlay.enabled" @change="toggleNotificationTarget('xsOverlay')" />
+          <span>XSOverlay</span>
+        </label>
+        <span class="notif-target-state" :class="{ connected: notificationsStatus.targets.xsOverlay.connected }">
+          {{ notificationTargetLabel('xsOverlay') }}
+        </span>
+        <div class="notif-target-actions">
+          <label class="notif-port">
+            Port
+            <input type="number" min="1" max="65535" :value="notificationsStatus.config.xsOverlay.port" @change="(e: Event) => handleNotificationPort('xsOverlay', e)" />
+          </label>
+          <button class="btn btn-secondary btn-small" type="button" :disabled="!notificationsStatus.targets.xsOverlay.connected" @click="sendNotificationTest('xsOverlay')">Test</button>
+        </div>
+      </div>
+      <div class="notif-target">
+        <label class="notif-check">
+          <input type="checkbox" :checked="notificationsStatus.config.ovrToolkit.enabled" @change="toggleNotificationTarget('ovrToolkit')" />
+          <span>OVR Toolkit</span>
+        </label>
+        <span class="notif-target-state" :class="{ connected: notificationsStatus.targets.ovrToolkit.connected }">
+          {{ notificationTargetLabel('ovrToolkit') }}
+        </span>
+        <div class="notif-target-actions">
+          <label class="notif-port">
+            Port
+            <input type="number" min="1" max="65535" :value="notificationsStatus.config.ovrToolkit.port" @change="(e: Event) => handleNotificationPort('ovrToolkit', e)" />
+          </label>
+          <button class="btn btn-secondary btn-small" type="button" :disabled="!notificationsStatus.targets.ovrToolkit.connected" @click="sendNotificationTest('ovrToolkit')">Test</button>
+        </div>
+        <div class="notif-suboptions">
+          <label class="notif-check">
+            <input type="checkbox" :checked="notificationsStatus.config.ovrToolkit.wristNotification" @change="toggleOvrOption('wristNotification')" />
+            <span>Also show on wristwatch (stays until dismissed)</span>
+          </label>
+          <label class="notif-check">
+            <input type="checkbox" :checked="notificationsStatus.config.ovrToolkit.batteryReports" @change="toggleOvrOption('batteryReports')" />
+            <span>Report OscGoesBrrr device batteries to wristwatch</span>
+          </label>
+        </div>
+      </div>
+      <small v-if="notificationTestMessage">{{ notificationTestMessage }}</small>
+
+      <h4 class="notif-section-title">Notify me about</h4>
+      <div class="notif-sources">
+        <label class="notif-check">
+          <input type="checkbox" :checked="notificationsStatus.config.sources.panelConnections" @change="toggleNotificationSource('panelConnections')" />
+          <span>Panel connections &amp; disconnections</span>
+        </label>
+        <label class="notif-check">
+          <input type="checkbox" :checked="notificationsStatus.config.sources.avatarChanges" @change="toggleNotificationSource('avatarChanges')" />
+          <span>Avatar changes</span>
+        </label>
+        <label class="notif-check">
+          <input type="checkbox" :checked="notificationsStatus.config.sources.serverNotices" @change="toggleNotificationSource('serverNotices')" />
+          <span>Server notices from staff</span>
+        </label>
+      </div>
+
+      <h4 class="notif-section-title">Popup settings</h4>
+      <p class="description-text">Duration, opacity and volume apply to XSOverlay. OVR Toolkit controls its own popup appearance.</p>
+      <div class="notif-slider-row">
+        <label>Duration</label>
+        <input type="range" min="1" max="15" step="0.5" :value="notificationsStatus.config.timeout" @change="(e: Event) => handleNotificationSlider('timeout', e)" />
+        <span class="notif-slider-value">{{ notificationsStatus.config.timeout }}s</span>
+      </div>
+      <div class="notif-slider-row">
+        <label>Opacity</label>
+        <input type="range" min="0.1" max="1" step="0.05" :value="notificationsStatus.config.opacity" @change="(e: Event) => handleNotificationSlider('opacity', e)" />
+        <span class="notif-slider-value">{{ Math.round(notificationsStatus.config.opacity * 100) }}%</span>
+      </div>
+      <div class="notif-slider-row">
+        <label>Volume</label>
+        <input type="range" min="0" max="1" step="0.05" :value="notificationsStatus.config.volume" @change="(e: Event) => handleNotificationSlider('volume', e)" />
+        <span class="notif-slider-value">{{ Math.round(notificationsStatus.config.volume * 100) }}%</span>
+      </div>
+
+      <button class="notif-log-toggle" :class="{ expanded: notificationLogOpen }" type="button" @click="notificationLogOpen = !notificationLogOpen">
+        <span class="arrow">&#9656;</span>
+        <span>Recent notifications ({{ notificationLogs.length }})</span>
+      </button>
+      <div v-if="notificationLogOpen" class="notif-log">
+        <p v-if="notificationLogs.length === 0" class="notif-empty">No notifications yet.</p>
+        <div v-for="entry in notificationLogs" :key="entry.id" class="notif-entry">
+          <span class="notif-entry-icon">{{ notificationIcon(entry.type) }}</span>
+          <div class="notif-entry-body">
+            <div class="notif-entry-text">{{ entry.content }}</div>
+            <div class="notif-entry-meta">
+              {{ notificationTime(entry) }}
+              <span v-if="entry.delivered && entry.delivered.length"> &middot; {{ entry.delivered.join(', ') }}</span>
+              <span v-else> &middot; not delivered</span>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="card">
