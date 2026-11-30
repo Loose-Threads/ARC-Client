@@ -215,16 +215,16 @@
         <label>Input level</label>
         <div class="whisper-meter">
           <div class="whisper-meter-fill" :class="{ 'gate-open': gateOpen && status.enabled }" :style="{ width: `${inputLevel}%` }"></div>
-          <div v-if="minLevelDraft > 0" class="whisper-meter-threshold" :style="{ left: `${minLevelDraft}%` }"></div>
+          <div class="whisper-meter-threshold" :style="{ left: `${Math.max(1, minLevelDraft)}%` }"></div>
         </div>
         <div class="whisper-meter-caption">
           <span>{{ inputLevel }}%</span>
-          <span v-if="status.enabled && minLevelDraft > 0">{{ gateOpen ? 'Gate open - recording' : 'Below threshold - muted' }}</span>
+          <span v-if="status.enabled">{{ gateOpen ? 'Gate open - recording' : 'Below threshold - muted' }}</span>
         </div>
       </div>
       <div class="form-group whisper-slider-row">
-        <label>Min input level: {{ minLevelDraft }}% <span class="whisper-hint">(Whisper only records above this level; 0 disables the gate)</span></label>
-        <input type="range" min="0" max="100" step="1" v-model.number="minLevelDraft" @change="commitAudioSettings" />
+        <label>Min input level: {{ minLevelDraft }}% <span class="whisper-hint">(Whisper only records above this level; minimum 1% so silence ends an utterance)</span></label>
+        <input type="range" min="1" max="100" step="1" v-model.number="minLevelDraft" @change="commitAudioSettings" />
       </div>
       <button class="whisper-advanced-toggle" :class="{ expanded: advancedOpen }" type="button" @click="toggleAdvanced">
         <span class="arrow">&#9656;</span>
@@ -336,189 +336,195 @@ const {
 </script>
 
 <style scoped>
+/* All colours come from the theme tokens in assets/themes.css. The app
+   is dark-only and every theme is a dark palette, so there is no
+   light-mode counterpart and no body.dark-theme branch to mirror. */
 .whisper-action-row {
-  margin-top: 10px;
+  margin-top: var(--space-3);
   display: flex;
-  gap: 10px;
+  gap: var(--space-3);
   flex-wrap: wrap;
   align-items: center;
 }
 .autostart-label {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
-  opacity: 0.8;
+  color: var(--text-secondary);
 }
-/* OSC-driven grey-out. Matches both light and dark themes — the
-   page-level `color: inherit` cascades from the root theme variable
-   so opacity 0.5 reads correctly in both. */
+/* OSC-driven grey-out. `color: inherit` cascades from the theme's text
+   token, so the reduced opacity reads correctly in every preset. */
 .autostart-toggle-disabled {
   opacity: 0.5;
   cursor: not-allowed;
   pointer-events: none;
 }
 .whisper-hint-block {
-  font-size: 12px;
-  color: #999;
-  margin-top: 8px;
+  font-size: var(--font-size-sm);
+  color: var(--text-tertiary);
+  margin-top: var(--space-2);
 }
 .whisper-preflight-warning {
-  margin-top: 12px;
-  padding: 10px 14px;
-  border-radius: 6px;
-  background: rgba(243, 156, 18, 0.14);
-  border: 1px solid rgba(243, 156, 18, 0.45);
-  color: inherit;
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-warning-soft);
+  border: var(--hairline) solid var(--color-warning);
+  color: var(--text-primary);
 }
 .whisper-preflight-warning strong {
-  color: #f39c12;
-  font-size: 13px;
+  color: var(--color-warning);
+  font-size: var(--font-size-sm);
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 .whisper-preflight-warning p {
-  margin: 4px 0;
-  font-size: 12px;
+  margin: var(--space-1) 0;
+  font-size: var(--font-size-sm);
   color: inherit;
 }
 .whisper-preflight-path {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  opacity: 0.85;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
   word-break: break-all;
 }
 .whisper-preflight-path code {
-  background: rgba(127, 127, 127, 0.15);
-  padding: 1px 4px;
-  border-radius: 3px;
+  background: var(--surface-wash);
+  padding: 1px var(--space-1);
+  border-radius: var(--radius-sm);
 }
 .whisper-preflight-hint {
-  font-size: 11px;
-  opacity: 0.8;
+  font-size: var(--font-size-sm);
+  color: var(--text-tertiary);
   font-style: italic;
 }
 .whisper-meter-wrap {
-  margin: 12px 0;
+  margin: var(--space-3) 0;
 }
 .whisper-meter-wrap > label {
   display: block;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
-  margin-bottom: 4px;
+  color: var(--text-primary);
+  margin-bottom: var(--space-1);
 }
 .whisper-meter {
   position: relative;
   height: 18px;
-  border-radius: 9px;
-  background: rgba(127, 127, 127, 0.2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-wash);
   overflow: hidden;
 }
 .whisper-meter-fill {
   height: 100%;
-  background: #7f8c8d;
-  border-radius: 9px;
+  background: var(--border-strong);
+  border-radius: var(--radius-pill);
   transition: width 80ms linear;
 }
 .whisper-meter-fill.gate-open {
-  background: #2ecc71;
+  background: var(--color-success);
 }
 .whisper-meter-threshold {
   position: absolute;
   top: 0;
   bottom: 0;
   width: 2px;
-  background: #e67e22;
+  background: var(--color-warning);
 }
 .whisper-meter-caption {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
-  color: #999;
-  margin-top: 2px;
+  font-size: var(--font-size-sm);
+  color: var(--text-tertiary);
+  margin-top: var(--space-1);
 }
 .whisper-slider-row input[type='range'] {
   width: 100%;
+  accent-color: var(--accent);
 }
 .whisper-hint {
   font-weight: 400;
-  font-size: 11px;
-  opacity: 0.7;
+  font-size: var(--font-size-sm);
+  color: var(--text-tertiary);
 }
 .whisper-field-text {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
   margin: 0;
 }
 .whisper-model-path {
-  font-size: 12px;
-  color: #999;
+  font-size: var(--font-size-sm);
+  color: var(--text-tertiary);
   word-break: break-all;
-  margin: 4px 0 0;
+  margin: var(--space-1) 0 0;
 }
 .whisper-progress-block {
-  margin: 10px 0;
+  margin: var(--space-3) 0;
 }
 .whisper-progress {
   height: 10px;
-  border-radius: 5px;
-  background: rgba(127, 127, 127, 0.2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-wash);
   overflow: hidden;
 }
 .whisper-progress-fill {
   height: 100%;
-  background: #2ecc71;
+  background: var(--color-success);
   transition: width 100ms linear;
 }
 .whisper-progress-label {
-  font-size: 12px;
-  margin: 4px 0 0;
-  color: #999;
+  font-size: var(--font-size-sm);
+  margin: var(--space-1) 0 0;
+  color: var(--text-tertiary);
 }
 .whisper-progress-error {
-  color: #e74c3c;
+  color: var(--color-danger);
 }
 .whisper-top-gap {
-  margin-top: 12px;
+  margin-top: var(--space-3);
 }
 .whisper-top-gap-small {
-  margin-top: 12px;
+  margin-top: var(--space-3);
 }
 .whisper-model-dir-row {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .whisper-model-dir-row input {
   flex: 1;
 }
 .whisper-error-text {
-  font-size: 12px;
-  color: #e74c3c;
-  margin: 4px 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-danger);
+  margin: var(--space-1) 0 0;
 }
 .whisper-partial {
-  font-size: 14px;
-  padding: 8px 12px;
-  border-radius: 6px;
-  background: rgba(127, 127, 127, 0.1);
-  margin-bottom: 12px;
+  font-size: var(--font-size-base);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  margin-bottom: var(--space-3);
   font-style: italic;
-  color: #999;
+  color: var(--text-tertiary);
 }
 .whisper-partial.active {
-  color: #2ecc71;
-  background: rgba(46, 204, 113, 0.1);
+  color: var(--color-success);
+  background: var(--color-success-soft);
   font-style: normal;
 }
 .whisper-transcript {
   max-height: 300px;
   overflow-y: auto;
-  border: 1px solid rgba(127, 127, 127, 0.2);
-  border-radius: 6px;
+  border: var(--hairline) solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
 }
 .whisper-transcript-entry {
   display: flex;
-  gap: 10px;
-  padding: 6px 10px;
-  border-bottom: 1px solid rgba(127, 127, 127, 0.1);
-  font-size: 13px;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--hairline) solid var(--border-subtle);
+  font-size: var(--font-size-sm);
 }
 .whisper-transcript-entry:last-child {
   border-bottom: none;
@@ -528,74 +534,77 @@ const {
   text-decoration: line-through;
 }
 .whisper-transcript-time {
-  color: #999;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
   min-width: 70px;
 }
 .whisper-transcript-text {
   flex: 1;
+  color: var(--text-primary);
 }
 .whisper-transcript-cmd {
-  color: #2ecc71;
-  font-size: 11px;
+  color: var(--color-success);
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 .whisper-transcript-cmd.reverse {
-  color: #e67e22;
+  color: var(--color-warning);
 }
 .whisper-empty {
-  font-size: 13px;
-  color: #999;
+  font-size: var(--font-size-sm);
+  color: var(--text-tertiary);
   text-align: center;
-  padding: 16px;
+  padding: var(--space-4);
 }
 .whisper-commands-head-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 .whisper-commands-head h3 {
   margin: 0;
 }
 .whisper-commands-head p {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-3);
 }
 .whisper-dirty-bar,
 .whisper-confirm-bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border-radius: 6px;
-  margin-bottom: 12px;
-  font-size: 13px;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-3);
+  font-size: var(--font-size-sm);
 }
 .whisper-dirty-bar {
-  background: rgba(241, 196, 15, 0.12);
-  border: 1px solid rgba(241, 196, 15, 0.4);
+  background: var(--color-warning-soft);
+  border: var(--hairline) solid var(--color-warning);
+  color: var(--color-warning);
 }
 .whisper-confirm-bar {
-  background: rgba(231, 76, 60, 0.12);
-  border: 1px solid rgba(231, 76, 60, 0.4);
+  background: var(--color-danger-soft);
+  border: var(--hairline) solid var(--color-danger);
+  color: var(--color-danger);
 }
 .whisper-dirty-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .whisper-command {
-  border: 1px solid rgba(127, 127, 127, 0.2);
-  border-radius: 6px;
-  padding: 10px 12px;
-  margin-bottom: 10px;
-  background: rgba(127, 127, 127, 0.04);
-  transition: border-color 100ms linear;
+  border: var(--hairline) solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  background: var(--surface-2);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
 }
 .whisper-command.fired {
-  border-color: #2ecc71;
-  background: rgba(46, 204, 113, 0.08);
+  border-color: var(--color-success);
+  background: var(--color-success-soft);
 }
 .whisper-command.disabled {
   opacity: 0.55;
@@ -604,13 +613,13 @@ const {
   display: none;
 }
 .whisper-command.dirty {
-  border-color: #f1c40f;
+  border-color: var(--color-warning);
 }
 .whisper-command-head {
   display: flex;
-  gap: 10px;
+  gap: var(--space-3);
   align-items: center;
-  margin-bottom: 6px;
+  margin-bottom: var(--space-2);
 }
 .whisper-command-head-fields {
   flex: 1;
@@ -620,26 +629,39 @@ const {
 }
 .whisper-command-name {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 /* Bare inputs/selects in the command head + param table sit outside
-   .form-group, so they miss the global form styling and render as
-   default browser controls (white boxes) that clash with the page —
-   most visibly in dark theme. Mirror the .form-group look here. */
+   .form-group, so they miss the global form styling and would render as
+   default browser controls. Mirror the .form-group tokens here so they
+   follow the active theme instead of a fixed palette. */
+.whisper-command-head input[type='text'],
+.whisper-command-head select,
+.whisper-param-table input,
+.whisper-param-table select {
+  border: 2px solid var(--input-border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  background: var(--input-bg);
+  color: var(--input-text);
+  transition: border-color var(--transition-fast), background-color var(--transition-base);
+}
 .whisper-command-head input[type='text'],
 .whisper-command-head select {
-  padding: 8px 10px;
-  border: 2px solid #ecf0f1;
-  border-radius: 5px;
-  font-size: 13px;
-  background: #fff;
-  color: #2c3e50;
-  transition: background 0.3s ease, color 0.3s ease, border-color 0.3s ease;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-size-sm);
+}
+.whisper-command-head input[type='text']::placeholder,
+.whisper-param-table input::placeholder {
+  color: var(--input-placeholder);
 }
 .whisper-command-head input[type='text']:focus,
-.whisper-command-head select:focus {
+.whisper-command-head select:focus,
+.whisper-param-table input:focus,
+.whisper-param-table select:focus {
   outline: none;
-  border-color: #3498db;
+  border-color: var(--input-focus-border);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .whisper-command-head .whisper-command-name {
   width: 100%;
@@ -661,19 +683,18 @@ const {
   background: none;
   border: none;
   cursor: pointer;
-  color: inherit;
-  opacity: 0.7;
-  transition: opacity 100ms linear, transform 100ms linear;
+  color: var(--text-secondary);
+  transition: color var(--transition-fast), transform var(--transition-fast);
 }
 .whisper-collapse-toggle:hover {
-  opacity: 1;
+  color: var(--text-primary);
 }
 .whisper-collapse-toggle .arrow {
   display: inline-block;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   line-height: 1;
   transform: rotate(90deg);
-  transition: transform 100ms linear;
+  transition: transform var(--transition-fast);
 }
 .whisper-collapse-toggle:not(.expanded) .arrow {
   transform: rotate(0deg);
@@ -683,236 +704,99 @@ const {
 .whisper-advanced-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: 8px 0 4px;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 var(--space-1);
   padding: 0;
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: inherit;
-  opacity: 0.7;
-  transition: opacity 100ms linear;
+  color: var(--text-secondary);
+  transition: color var(--transition-fast);
 }
 .whisper-advanced-toggle:hover {
-  opacity: 1;
+  color: var(--text-primary);
 }
 .whisper-advanced-toggle .arrow {
   display: inline-block;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1;
   transform: rotate(90deg);
-  transition: transform 100ms linear;
+  transition: transform var(--transition-fast);
 }
 .whisper-advanced-toggle:not(.expanded) .arrow {
   transform: rotate(0deg);
 }
 .whisper-advanced-section {
-  border-left: 2px solid rgba(127, 127, 127, 0.25);
-  padding-left: 12px;
-  margin: 6px 0 4px 4px;
+  border-left: 2px solid var(--border-default);
+  padding-left: var(--space-3);
+  margin: var(--space-2) 0 var(--space-1) var(--space-1);
 }
 .whisper-command-meta {
   display: flex;
-  gap: 6px;
-  font-size: 11px;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
 }
 .whisper-fired-badge {
-  color: #2ecc71;
+  color: var(--color-success);
   font-weight: 600;
 }
 .whisper-dirty-badge {
-  color: #f1c40f;
+  color: var(--color-warning);
   font-weight: 600;
 }
 .whisper-inline-check {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
+  color: var(--text-secondary);
 }
-.whisper-match-select {
-  font-size: 12px;
-  padding: 2px 6px;
+.whisper-inline-check input[type='checkbox'] {
+  accent-color: var(--accent);
 }
 .whisper-command-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .whisper-command-fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-bottom: 10px;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 .whisper-field {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 .whisper-param-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .whisper-param-table th,
 .whisper-param-table td {
-  border: 1px solid rgba(127, 127, 127, 0.2);
-  padding: 4px 6px;
+  border: var(--hairline) solid var(--border-subtle);
+  padding: var(--space-1) var(--space-2);
   text-align: left;
 }
 .whisper-param-table th {
-  background: rgba(127, 127, 127, 0.08);
+  background: var(--surface-3);
+  color: var(--text-secondary);
   font-weight: 600;
 }
 .whisper-param-table input,
 .whisper-param-table select {
   width: 100%;
-  font-size: 12px;
-  padding: 6px 8px;
-  border: 2px solid #ecf0f1;
-  border-radius: 4px;
-  background: #fff;
-  color: #2c3e50;
-  transition: background 0.3s ease, color 0.3s ease, border-color 0.3s ease;
-}
-.whisper-param-table input:focus,
-.whisper-param-table select:focus {
-  outline: none;
-  border-color: #3498db;
+  font-size: var(--font-size-sm);
+  padding: var(--space-2);
 }
 .whisper-add-param-row {
-  margin-top: 6px;
+  margin-top: var(--space-2);
 }
 .whisper-commands-foot {
-  margin-top: 12px;
-}
-
-/* Dark-theme overrides — keep page styles co-located with their
-   light-mode counterparts. Uses the same palette as `.card` +
-   AutoStatus preset cards (bg #2b2b2b / border #454545 / text #ecf0f1). */
-/* NOTE: the whole selector must live INSIDE :global(...) — writing
-   `:global(.foo)` (with `:global(...)` containing the full selector)
-   makes the scoped-CSS compiler emit the rule unscoped. Without the
-   `:global(...)` wrapper, the descendant part would be dropped, so the
-   overrides style the wrong target. Verified against the compiled CSS in
-   out/renderer/assets/WhisperPage-*.css. */
-:global(.whisper-commands-head h3) {
-  color: #ecf0f1;
-}
-:global(.whisper-commands-head p),
-:global(.whisper-hint),
-:global(.whisper-hint-block) {
-  color: #95a5a6;
-}
-:global(.whisper-field-text) {
-  color: #ecf0f1;
-}
-:global(.whisper-model-path) {
-  color: #95a5a6;
-}
-:global(.whisper-progress-label) {
-  color: #95a5a6;
-}
-:global(.whisper-error-text),
-:global(.whisper-progress-error) {
-  color: #ff6b5b;
-}
-:global(.whisper-empty) {
-  color: #95a5a6;
-}
-:global(.whisper-partial) {
-  background: rgba(255, 255, 255, 0.05);
-  color: #95a5a6;
-}
-:global(.whisper-partial.active) {
-  background: rgba(46, 204, 113, 0.12);
-  color: #2ecc71;
-}
-:global(.whisper-transcript) {
-  background: rgba(255, 255, 255, 0.02);
-  border-color: #454545;
-}
-:global(.whisper-transcript-entry) {
-  border-color: rgba(255, 255, 255, 0.06);
-}
-:global(.whisper-transcript-time) {
-  color: #95a5a6;
-}
-:global(.whisper-transcript-text) {
-  color: #ecf0f1;
-}
-:global(.whisper-meter) {
-  background: rgba(255, 255, 255, 0.08);
-}
-:global(.whisper-meter-wrap > label) {
-  color: #ecf0f1;
-}
-:global(.whisper-meter-caption) {
-  color: #95a5a6;
-}
-:global(.whisper-meter-threshold) {
-  background: rgba(255, 255, 255, 0.35);
-}
-:global(.whisper-progress) {
-  background: rgba(255, 255, 255, 0.08);
-}
-:global(.whisper-command) {
-  background: #2b2b2b;
-  border-color: #454545;
-}
-:global(.whisper-command.fired) {
-  background: rgba(46, 204, 113, 0.12);
-  border-color: #2ecc71;
-}
-:global(.whisper-command.dirty) {
-  border-color: #f1c40f;
-}
-:global(.whisper-command-name) {
-  color: #ecf0f1;
-}
-:global(.whisper-collapse-toggle) {
-  color: #ecf0f1;
-}
-:global(.whisper-fired-badge) {
-  color: #58d68d;
-}
-:global(.whisper-dirty-badge) {
-  color: #f4d03f;
-}
-:global(.whisper-inline-check) {
-  color: #ecf0f1;
-}
-:global(.whisper-command-head input[type='text']),
-:global(.whisper-command-head select),
-:global(.whisper-param-table input),
-:global(.whisper-param-table select) {
-  background: #2c3e50;
-  color: #ecf0f1;
-  border-color: #34495e;
-}
-:global(.whisper-command-head input[type='text']:focus),
-:global(.whisper-command-head select:focus),
-:global(.whisper-param-table input:focus),
-:global(.whisper-param-table select:focus) {
-  border-color: #3498db;
-  background: #34495e;
-}
-:global(.whisper-param-table th),
-:global(.whisper-param-table td) {
-  border-color: #454545;
-}
-:global(.whisper-param-table th) {
-  background: rgba(255, 255, 255, 0.04);
-  color: #ecf0f1;
-}
-:global(.whisper-dirty-bar) {
-  background: rgba(241, 196, 15, 0.1);
-  color: #f4d03f;
-}
-:global(.whisper-confirm-bar) {
-  background: rgba(231, 76, 60, 0.1);
-  color: #f1948a;
+  margin-top: var(--space-3);
 }
 </style>

@@ -194,6 +194,10 @@ const MODEL_LIST_URL = 'https://github.com/ggerganov/whisper.cpp/tree/main/model
 const MODEL_MIN_BYTES = 50 * 1024 * 1024
 const GGML_MAGIC = 0x67676d6c // "lmgg" little-endian
 const WHISPER_SAMPLE_RATE = 16000
+// Gate floor. 0 used to mean "disabled", which held the gate open
+// forever so nothing flushed until the 30s max-utterance cap. Mirrors
+// MIN_INPUT_LEVEL_FLOOR in whisper-worker.js.
+const MIN_INPUT_LEVEL = 1
 
 // ── Worker resolution ─────────────────────────────────────────────
 
@@ -319,7 +323,7 @@ export class WhisperAddon {
     this.modelPath = cfg.modelPath ?? null
     this.currentInputDeviceId = cfg.inputDeviceId ?? null
     this.currentInputGain = cfg.inputGain ?? 1.0
-    this.currentMinInputLevel = cfg.minInputLevel ?? 0
+    this.currentMinInputLevel = cfg.minInputLevel ?? MIN_INPUT_LEVEL
     this.currentMinUtteranceMs = cfg.minUtteranceMs ?? 350
     this.workerFile = resolveWorkerFile()
     // Re-derive modelState from the persisted modelPath so a model
@@ -1021,7 +1025,7 @@ export class WhisperAddon {
       this.modelPath = cfg.modelPath ?? null
       this.currentInputDeviceId = cfg.inputDeviceId ?? null
       this.currentInputGain = cfg.inputGain ?? 1.0
-      this.currentMinInputLevel = cfg.minInputLevel ?? 0
+      this.currentMinInputLevel = cfg.minInputLevel ?? MIN_INPUT_LEVEL
       this.currentMinUtteranceMs = cfg.minUtteranceMs ?? 350
       // When the model path changed (custom model applied or cleared),
       // re-validate the file and push the new state immediately.
