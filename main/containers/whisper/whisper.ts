@@ -197,61 +197,48 @@ const WHISPER_SAMPLE_RATE = 16000
 
 // ── Worker resolution ─────────────────────────────────────────────
 
+// A path inside `app.asar` (but not `app.asar.unpacked`) exists to
+// fs.existsSync via Electron's virtual FS, yet `new Worker()` reads it
+// with raw fs and hangs forever. Never accept one.
+function isAsarVirtualPath(candidate: string): boolean {
+  return candidate.includes('.asar') && !candidate.includes('app.asar.unpacked')
+}
+
 function resolveWorkerFile(): string | null {
   // The worker is bundled by electron-vite as a separate rollup chunk
-  // (`whisper-worker`) and emitted at `out/main/whisper-worker.js`
-  // (alongside out/main/index.js, NOT inside the containers/
-  // subdirectory where whisper.ts lives).
+  // (`whisper-worker`) and emitted at `out/main/whisper-worker.js`,
+  // beside out/main/index.js. The supervisor below is bundled INTO
+  // index.js, so __dirname is `out/main` — not a containers/ subdir.
   //
-  // Dev: __dirname of the supervisor resolves to the real
-  // on-disk path `<projectRoot>/out/main/containers/whisper/` and
-  // `../../whisper-worker.js` finds the emitted bundle.
-  //
-  // Prod (asar-packaged):
-  //   - The supervisor file IS asar-unpacked (because it's part of
-  //     out/main and electron-vite unbundles JS), so its __dirname
-  //     points at a real on-disk path under
-  //     app.asar.unpacked/out/main/containers/whisper/.
-  //   - The worker file is also asar-unpacked via the
-  //     `**/out/main/whisper-worker.js` glob in package.json.
-  //   - When the supervisor's __dirname lives INSIDE the asar (older
-  //     Electron versions had bugs where the supervisor path resolved
-  //     to an asar virtual path), `fs.existsSync` returns true (asar
-  //     exists virtually) but `new Worker(asarPath)` HANGS because
-  //     the Worker constructor uses fs.readFileSync which doesn't
-  //     read inside the asar. Symptom: engine stuck in
-  //     'loading-model' forever ("Starting...").
-  //   - `app.getAppPath()` returns the asar path in packaged mode
-  //     (`/path/to/app.asar`), making asar detection reliable.
-  //
-  // Strategy:
-  //   1. If packaged: prefer the asar-unpacked path (always works).
-  //   2. Otherwise (dev): prefer the __dirname-relative path.
-  //   3. Fall through to alternates in case layout changes.
-  //   4. Log every candidate checked so future path bugs are obvious.
+  // Prod (asar-packaged): the worker is extracted to
+  // `resources/app.asar.unpacked/out/main/whisper-worker.js` by the
+  // `**/out/main/whisper-worker.js` asarUnpack glob. `process.resourcesPath`
+  // is Electron's own handle on that resources directory; deriving it
+  // from `dirname(app.getAppPath())` and then appending 'resources'
+  // again produced `resources/resources/...` and broke every packaged
+  // build. Use the API, and keep the dirname form only as a fallback.
   const candidates: string[] = []
   const isPackaged = app.isPackaged
 
   if (isPackaged) {
-    // path.dirname(app.getAppPath()) is the directory containing the
-    // app.asar file (e.g., /path/to/dist/win-unpacked/). From there,
-    // app.asar.unpacked/out/main/whisper-worker.js is the unpacked
-    // worker's real on-disk path.
-    const appDir = path.dirname(app.getAppPath())
-    candidates.push(path.join(appDir, 'resources', 'app.asar.unpacked', 'out', 'main', 'whisper-worker.js'))
-    // Older layouts (no asar.unpacked) might place the worker next
-    // to the .exe; harmless to keep as a fallback.
+    const unpackedRel = ['app.asar.unpacked', 'out', 'main', 'whisper-worker.js']
+    candidates.push(path.join(process.resourcesPath, ...unpackedRel))
+    candidates.push(path.join(path.dirname(app.getAppPath()), ...unpackedRel))
+    // Older layouts (no asar.unpacked) placed the worker beside the .exe.
     candidates.push(path.join(path.dirname(process.execPath), 'whisper-worker.js'))
   } else {
-    // Dev: the emitted bundle lives at out/main/whisper-worker.js,
-    // the supervisor at out/main/containers/whisper/whisper.js.
-    candidates.push(path.join(__dirname, '..', '..', 'whisper-worker.js'))
-    // Legacy dev: emitted next to the supervisor.
     candidates.push(path.join(__dirname, 'whisper-worker.js'))
+    candidates.push(path.join(app.getAppPath(), 'out', 'main', 'whisper-worker.js'))
+    // Legacy: emitted beside an unbundled supervisor.
+    candidates.push(path.join(__dirname, '..', '..', 'whisper-worker.js'))
   }
 
-  debug.info(`[whisper] resolveWorkerFile: isPackaged=${isPackaged}, appPath=${app.getAppPath()}`)
+  debug.info(`[whisper] resolveWorkerFile: isPackaged=${isPackaged}, appPath=${app.getAppPath()}, resourcesPath=${process.resourcesPath}`)
   for (const candidate of candidates) {
+    if (isAsarVirtualPath(candidate)) {
+      debug.warn(`[whisper] resolveWorkerFile: reject asar-virtual ${candidate}`)
+      continue
+    }
     if (fs.existsSync(candidate)) {
       debug.info(`[whisper] resolveWorkerFile: picked ${candidate}`)
       return candidate
@@ -578,12 +565,19 @@ export class WhisperAddon {
   //   virtually inside the asar but `new Worker(asarPath)` silently
   //   fails or hangs.
   preflight(): WhisperPreflightResult {
+    // Re-resolve rather than trusting the constructor's snapshot: a
+    // failed lookup at startup otherwise sticks for the whole session.
+    if (!this.workerFile || !fs.existsSync(this.workerFile)) {
+      this.workerFile = resolveWorkerFile()
+    }
     if (!this.workerFile) {
       return {
         ok: false,
         bundledLibsOk: false,
         bridgePath: null,
-        lastError: 'whisper-worker.js not found. Run `npm run build` to bundle the worker.'
+        lastError: app.isPackaged
+          ? 'whisper-worker.js is missing from this installation. Reinstall ARC-OSC Client to restore it.'
+          : 'whisper-worker.js not found. Run `npm run build` to bundle the worker.'
       }
     }
     const fileExists = fs.existsSync(this.workerFile)
@@ -722,8 +716,13 @@ export class WhisperAddon {
     debug.info('[whisper] start: begin')
 
     // ── Step 1: validate worker file ──
+    if (!this.workerFile || !fs.existsSync(this.workerFile)) {
+      this.workerFile = resolveWorkerFile()
+    }
     if (!this.workerFile) {
-      this.lastError = 'whisper-worker.js not found. Run `npm run build` to bundle the worker.'
+      this.lastError = app.isPackaged
+        ? 'whisper-worker.js is missing from this installation. Reinstall ARC-OSC Client to restore it.'
+        : 'whisper-worker.js not found. Run `npm run build` to bundle the worker.'
       this.engineState = 'preparing'
       this.pushStatus()
       debug.error(`[whisper] start: failed at preparing — ${this.lastError}`)
