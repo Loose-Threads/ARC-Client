@@ -253,7 +253,10 @@ npm run build
 npm run build:dir
 ```
 
-The build bundles `whisper-worker.js` as a separate rollup chunk and unpacks `@kutalia/whisper-node-addon` (the whisper.cpp N-API binding) so it ships beside the .exe. No extra build steps are required.
+The build bundles `whisper-worker.js` as a separate rollup chunk (`out/main/whisper-worker.js`)
+and unpacks both it and `@kutalia/whisper-node-addon` (the whisper.cpp N-API binding) into
+`resources/app.asar.unpacked/`. A `worker_threads` worker cannot be loaded from inside the asar,
+so the worker and its native DLLs must stay unpacked. No extra build steps are required.
 
 ```powershell
 # Smoke test the worker_thread binding without launching the app
