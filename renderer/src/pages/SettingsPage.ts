@@ -13,6 +13,7 @@ import {
   type FontScale
 } from '../composables/useSettings'
 import { useUpdater, type UpdateChannel } from '../composables/useUpdater'
+import { useNotifications } from '../composables/useNotifications'
 import { useElectronAPI } from '../composables/useElectronAPI'
 
 const PRESET_OPTIONS: Array<{ value: ThemePreset; label: string; description: string }> = [
@@ -63,6 +64,17 @@ export function createSettingsPageState() {
     setChannel: setUpdateChannel,
     openReleaseNotes
   } = useUpdater()
+  const {
+    status: notificationsStatus,
+    autostart: notificationsAutostart,
+    logs: notificationLogs,
+    testMessage: notificationTestMessage,
+    toggle: toggleNotifications,
+    toggleAutostart: toggleNotificationsAutostart,
+    updateConfig: updateNotificationsConfig,
+    sendTest: sendNotificationTest
+  } = useNotifications()
+  const notificationLogOpen = ref(false)
   const dataDir = ref('')
   const dataDirBusy = ref(false)
   const dataDirMessage = ref('')
@@ -154,6 +166,65 @@ export function createSettingsPageState() {
   async function handleReducedMotionChange(e: Event) {
     await setReducedMotion((e.target as HTMLInputElement).checked)
   }
+  type SourceKey = 'panelConnections' | 'avatarChanges' | 'serverNotices'
+  async function toggleNotificationSource(key: SourceKey) {
+    const sources = notificationsStatus.value.config.sources
+    await updateNotificationsConfig({ sources: { ...sources, [key]: !sources[key] } })
+  }
+  async function toggleNotificationTarget(target: 'xsOverlay' | 'ovrToolkit') {
+    const current = notificationsStatus.value.config[target]
+    await updateNotificationsConfig({ [target]: { ...current, enabled: !current.enabled } })
+  }
+  async function toggleOvrOption(key: 'wristNotification' | 'batteryReports') {
+    const current = notificationsStatus.value.config.ovrToolkit
+    await updateNotificationsConfig({ ovrToolkit: { ...current, [key]: !current[key] } })
+  }
+  async function handleNotificationSlider(key: 'timeout' | 'opacity' | 'volume', e: Event) {
+    await updateNotificationsConfig({ [key]: Number((e.target as HTMLInputElement).value) })
+  }
+  async function handleNotificationPort(target: 'xsOverlay' | 'ovrToolkit', e: Event) {
+    const port = Number((e.target as HTMLInputElement).value)
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return
+    const current = notificationsStatus.value.config[target]
+    if (port === current.port) return
+    await updateNotificationsConfig({ [target]: { ...current, port } })
+  }
+  function notificationTargetLabel(target: 'xsOverlay' | 'ovrToolkit'): string {
+    const t = notificationsStatus.value.targets[target]
+    const name = target === 'xsOverlay' ? 'XSOverlay' : 'OVR Toolkit'
+    if (!t.enabled) return `${name} — off`
+    return t.connected ? `${name} — connected` : `${name} — waiting for app`
+  }
+  function notificationStatusText(): string {
+    const s = notificationsStatus.value
+    if (!s.enabled) return 'Stopped'
+    const { xsOverlay, ovrToolkit } = s.targets
+    if (!xsOverlay.enabled && !ovrToolkit.enabled) return 'Running — no target enabled'
+    const connected = [xsOverlay, ovrToolkit].filter(t => t.enabled && t.connected).length
+    const enabled = [xsOverlay, ovrToolkit].filter(t => t.enabled).length
+    if (connected === 0) return 'Running — waiting for overlay app'
+    return `Running — ${connected}/${enabled} target(s) connected`
+  }
+  function notificationStatusClass(): string {
+    const s = notificationsStatus.value
+    if (!s.enabled) return 'status-disconnected'
+    const anyConnected = s.targets.xsOverlay.connected || s.targets.ovrToolkit.connected
+    return anyConnected ? 'status-connected' : 'status-connecting'
+  }
+  function notificationIcon(type: string): string {
+    switch (type) {
+      case 'panel-connection': return '\uD83D\uDD17'
+      case 'panel-disconnection': return '\uD83D\uDD13'
+      case 'avatar-change': return '\uD83D\uDC64'
+      case 'server-notice': return '\uD83D\uDCE3'
+      case 'error': return '\u26A0\uFE0F'
+      default: return '\u2139\uFE0F'
+    }
+  }
+  function notificationTime(entry: { recordedAt?: string; timestamp?: number }): string {
+    if (entry.recordedAt) return entry.recordedAt
+    return entry.timestamp ? new Date(entry.timestamp).toLocaleString() : ''
+  }
   return {
     serverUrl,
     activeServer,
@@ -186,6 +257,25 @@ export function createSettingsPageState() {
     dataDirMessage,
     handleChooseDataDir,
     handleOpenDataDir,
+    /* Notifications */
+    notificationsStatus,
+    notificationsAutostart,
+    notificationLogs,
+    notificationLogOpen,
+    notificationTestMessage,
+    toggleNotifications,
+    toggleNotificationsAutostart,
+    toggleNotificationSource,
+    toggleNotificationTarget,
+    toggleOvrOption,
+    handleNotificationSlider,
+    handleNotificationPort,
+    sendNotificationTest,
+    notificationTargetLabel,
+    notificationStatusText,
+    notificationStatusClass,
+    notificationIcon,
+    notificationTime,
     /* Appearance additions */
     appearance,
     PRESET_OPTIONS,

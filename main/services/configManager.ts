@@ -11,7 +11,7 @@ interface AppSettings {
   oscleashAutostart: boolean
   ogbAutostart: boolean
   oscAutostart: boolean
-  xsOverlayAutostart: boolean
+  notificationsAutostart: boolean
   theme: string
   lastUsername: string
   savedPassword: string
@@ -127,19 +127,25 @@ interface AutoStatusConfig {
   [key: string]: unknown
 }
 
-interface XSOverlayConfig {
+export interface NotificationTargetConfig {
   enabled: boolean
-  autoStart: boolean
   port: number
-  notifications: {
+}
+export interface OvrToolkitConfig extends NotificationTargetConfig {
+  wristNotification: boolean
+  batteryReports: boolean
+}
+export interface NotificationsConfig {
+  sources: {
     panelConnections: boolean
     avatarChanges: boolean
+    serverNotices: boolean
   }
-  notificationTimeout: number
-  notificationHeight: number
-  notificationOpacity: number
-  notificationVolume: number
-  notificationAudioPath: string
+  timeout: number
+  opacity: number
+  volume: number
+  xsOverlay: NotificationTargetConfig
+  ovrToolkit: OvrToolkitConfig
   [key: string]: unknown
 }
 interface OpenShockConfig {
@@ -162,7 +168,7 @@ interface AppConfig {
   vrchatapi: VRChatAPIConfig
   oscgoesbrrr: OscGoesbrrrConfig
   autostatus: AutoStatusConfig
-  xsOverlay: XSOverlayConfig
+  notifications: NotificationsConfig
   openshock: OpenShockConfig
   configVersion: number
   [key: string]: unknown
@@ -198,7 +204,7 @@ class ConfigManager {
         oscleashAutostart: false,
         ogbAutostart: false,
         oscAutostart: false,
-        xsOverlayAutostart: false,
+        notificationsAutostart: false,
         theme: 'light',
         lastUsername: '',
         savedPassword: '',
@@ -283,20 +289,22 @@ class ConfigManager {
           prioritySource: 'schedule'
         }
       },
-      // XS Overlay configuration
-      xsOverlay: {
-        enabled: false,
-        autoStart: false,
-        port: 42070,
-        notifications: {
+      notifications: {
+        sources: {
           panelConnections: true,
-          avatarChanges: true
+          avatarChanges: true,
+          serverNotices: true
         },
-        notificationTimeout: 5,
-        notificationHeight: 175,
-        notificationOpacity: 1,
-        notificationVolume: 0.7,
-        notificationAudioPath: 'default'
+        timeout: 5,
+        opacity: 1,
+        volume: 0.7,
+        xsOverlay: { enabled: false, port: 42070 },
+        ovrToolkit: {
+          enabled: false,
+          port: 11450,
+          wristNotification: false,
+          batteryReports: false
+        }
       },
       // OpenShock configuration
       openshock: {},
@@ -418,7 +426,7 @@ class ConfigManager {
       oscleashAutostart: this.config.appSettings?.oscleashAutostart || false,
       ogbAutostart: this.config.appSettings?.ogbAutostart || false,
       oscAutostart: this.config.appSettings?.oscAutostart || false,
-      xsOverlayAutostart: this.config.appSettings?.xsOverlayAutostart || false,
+      notificationsAutostart: this.config.appSettings?.notificationsAutostart || false,
       theme: this.config.appSettings?.theme || 'light',
       lastUsername: this.config.appSettings?.lastUsername || '',
       savedPassword: this.config.appSettings?.savedPassword || '',
@@ -454,8 +462,8 @@ class ConfigManager {
     if (settings.oscAutostart !== undefined) {
       this.config.appSettings.oscAutostart = settings.oscAutostart
     }
-    if (settings.xsOverlayAutostart !== undefined) {
-      this.config.appSettings.xsOverlayAutostart = settings.xsOverlayAutostart
+    if (settings.notificationsAutostart !== undefined) {
+      this.config.appSettings.notificationsAutostart = settings.notificationsAutostart
     }
     if (settings.theme !== undefined) {
       this.config.appSettings.theme = settings.theme
@@ -775,6 +783,29 @@ class ConfigManager {
       ...autoStatusConfig
     }
     debug.info('AutoStatus config updated in configuration manager')
+    return this.saveConfig()
+  }
+  getNotificationsConfig(): NotificationsConfig {
+    const stored = (this.config.notifications || {}) as Partial<NotificationsConfig>
+    const defaults = this.defaultConfig.notifications
+    this.config.notifications = {
+      ...defaults,
+      ...stored,
+      sources: { ...defaults.sources, ...(stored.sources || {}) },
+      xsOverlay: { ...defaults.xsOverlay, ...(stored.xsOverlay || {}) },
+      ovrToolkit: { ...defaults.ovrToolkit, ...(stored.ovrToolkit || {}) }
+    }
+    return JSON.parse(JSON.stringify(this.config.notifications))
+  }
+  updateNotificationsConfig(patch: Partial<NotificationsConfig>): boolean {
+    const current = this.getNotificationsConfig()
+    this.config.notifications = {
+      ...current,
+      ...patch,
+      sources: { ...current.sources, ...(patch.sources || {}) },
+      xsOverlay: { ...current.xsOverlay, ...(patch.xsOverlay || {}) },
+      ovrToolkit: { ...current.ovrToolkit, ...(patch.ovrToolkit || {}) }
+    }
     return this.saveConfig()
   }
   getOgbConfig(): OscGoesbrrrConfig {
