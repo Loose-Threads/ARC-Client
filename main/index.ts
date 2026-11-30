@@ -2765,6 +2765,24 @@ app.whenReady().then(async () => {
       createWindow()
     }
   })
+}).catch((err: unknown) => {
+  // Without this, a throw anywhere in the startup chain (an addon
+  // constructor, a native module that failed to load, a locked database)
+  // becomes an unhandled rejection. The process-level handler would then
+  // relaunch into the same failure until the restart guard trips, leaving
+  // the user with a splash screen and no explanation.
+  const error = err instanceof Error ? err : new Error(String(err))
+  debug.error(`Startup failed: ${error.message}`)
+  handleCrash(
+    buildCrashReport({
+      crashType: 'uncaught-exception',
+      message: `The application failed to finish starting.\n${error.message}`,
+      stack: error.stack ?? null,
+      upstreamSeconds: Math.round((Date.now() - debug.startTime) / 1000),
+      logTail: debug.getLastNLines(CRASH_LOG_TAIL_LINES)
+    }),
+    'relaunch'
+  )
 })
 function setupMemoryManagement() {
   if ((global as any).memoryManagementInterval) {
@@ -3061,11 +3079,16 @@ app.on('window-all-closed', () => {
   // existing authenticated WebSocket BEFORE running the rest of
   // shutdown cleanup. Lets the server mark the connection as a
   // clean shutdown instead of a dropped socket.
-  try {
-    const result = wsManager.flushAndClose()
-    debug.info(`[main] flushed ${result.pending} clientInfo events on shutdown; ack=${result.flushed}`)
-  } catch (err) {
-    debug.warn(`[main] flushAndClose failed: ${(err as Error).message}`)
+  //
+  // wsManager is only assigned on first connect, so quitting before ever
+  // connecting leaves it undefined — guard rather than throw during quit.
+  if (wsManager) {
+    try {
+      const result = wsManager.flushAndClose()
+      debug.info(`[main] flushed ${result.pending} clientInfo events on shutdown; ack=${result.flushed}`)
+    } catch (err) {
+      debug.warn(`[main] flushAndClose failed: ${(err as Error).message}`)
+    }
   }
   cleanup('window-all-closed')
   if (process.platform !== 'darwin') {
@@ -3075,11 +3098,13 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   // Same flush as window-all-closed — covers the user-quit path
   // (menu Quit, Cmd+Q, dock quit, etc.).
-  try {
-    const result = wsManager.flushAndClose()
-    debug.info(`[main] flushed ${result.pending} clientInfo events on before-quit; ack=${result.flushed}`)
-  } catch (err) {
-    debug.warn(`[main] flushAndClose failed: ${(err as Error).message}`)
+  if (wsManager) {
+    try {
+      const result = wsManager.flushAndClose()
+      debug.info(`[main] flushed ${result.pending} clientInfo events on before-quit; ack=${result.flushed}`)
+    } catch (err) {
+      debug.warn(`[main] flushAndClose failed: ${(err as Error).message}`)
+    }
   }
   cleanup('before-quit')
 })
