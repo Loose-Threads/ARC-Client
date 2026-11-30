@@ -92,7 +92,7 @@ const defaultStatus: WhisperStatus = {
   modelListUrl: 'https://github.com/ggerganov/whisper.cpp/tree/main/models',
   sampleRate: null,
   inputDeviceId: null,
-  minInputLevel: 0,
+  minInputLevel: 1,
   inputGain: 1,
   minUtteranceMs: 350,
   bundledLibsOk: true,
@@ -301,8 +301,10 @@ export function useWhisper() {
   })
   collapsedIds.value = loadCollapsedIds()
 
+  // Mirrors the worker's 1% floor — a 0 threshold no longer means
+  // "always open", so the meter must not report an open gate for it.
   const gateOpen = computed(() =>
-    status.value.minInputLevel <= 0 || inputLevel.value >= status.value.minInputLevel
+    inputLevel.value >= Math.max(1, status.value.minInputLevel)
   )
   // True when ARCOSC/Whisper/State or /Whisper/AutoStart was the
   // last thing to flip Whisper. Drives the Autostart toggle grey-out
