@@ -89,8 +89,14 @@ const GATE_HOLD_MS = 800;
 const DEFAULT_MIN_UTTERANCE_MS = 350;
 const DEFAULT_MAX_UTTERANCE_MS = 30000;
 const WHISPER_SAMPLE_RATE = 16000;
+// A threshold of 0 leaves the gate permanently open: every chunk is
+// buffered, nothing ever flushes on silence, and the only flush left is
+// the 30s max-utterance cap. That reads as a ~30s transcription delay and
+// grows the utterance buffer without bound. 1% is the floor — quiet
+// enough to pass normal speech, high enough that room silence closes it.
+const MIN_INPUT_LEVEL_FLOOR = 1;
 
-let minInputLevel = 0;
+let minInputLevel = MIN_INPUT_LEVEL_FLOOR;
 let minUtteranceMs = DEFAULT_MIN_UTTERANCE_MS;
 let maxUtteranceMs = DEFAULT_MAX_UTTERANCE_MS;
 let gateOpenUntilMs = 0;
@@ -133,16 +139,13 @@ function onWaveform(chunk, sampleRate, level) {
   const pcm16k = resampleTo16k(srcSamples, sampleRate);
 
   const now = Date.now();
-  let gateOpen = false;
-  if (minInputLevel > 0) {
-    if (level >= minInputLevel) {
-      gateOpenUntilMs = now + GATE_HOLD_MS;
-      gateOpen = true;
-    } else {
-      gateOpen = now < gateOpenUntilMs;
-    }
-  } else {
+  const threshold = Math.max(MIN_INPUT_LEVEL_FLOOR, minInputLevel);
+  let gateOpen;
+  if (level >= threshold) {
+    gateOpenUntilMs = now + GATE_HOLD_MS;
     gateOpen = true;
+  } else {
+    gateOpen = now < gateOpenUntilMs;
   }
 
   if (gateOpen) {
@@ -300,7 +303,9 @@ parentPort.on('message', (msg) => {
         return;
       }
       case 'configure': {
-        if (typeof msg.minInputLevel === 'number') minInputLevel = msg.minInputLevel;
+        if (typeof msg.minInputLevel === 'number') {
+          minInputLevel = Math.max(MIN_INPUT_LEVEL_FLOOR, msg.minInputLevel);
+        }
         if (typeof msg.minUtteranceMs === 'number' && msg.minUtteranceMs > 0) {
           minUtteranceMs = msg.minUtteranceMs;
         }

@@ -228,7 +228,7 @@ class ConfigManager {
       whisper: {
         modelPath: null,
         inputDeviceId: null,
-        minInputLevel: 0,
+        minInputLevel: 1,
         inputGain: 1,
         minUtteranceMs: 350,
         categories: [],
@@ -675,7 +675,10 @@ class ConfigManager {
     this.config.whisper = {
       modelPath: stored.modelPath ?? null,
       inputDeviceId: stored.inputDeviceId ?? null,
-      minInputLevel: typeof stored.minInputLevel === 'number' ? stored.minInputLevel : 0,
+      // 0 used to mean "gate disabled", which left the gate permanently
+      // open and delayed transcription to the 30s max-utterance cap.
+      // Clamp legacy 0 values up to the 1% floor on read.
+      minInputLevel: typeof stored.minInputLevel === 'number' ? Math.max(1, stored.minInputLevel) : 1,
       inputGain: typeof stored.inputGain === 'number' ? stored.inputGain : 1,
       minUtteranceMs: typeof stored.minUtteranceMs === 'number' ? stored.minUtteranceMs : 350,
       categories: Array.isArray(stored.categories) ? stored.categories : [],
