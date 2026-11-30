@@ -229,6 +229,12 @@ Built-in feedback system to communicate directly with the development team. Subm
 
 > The Whisper speech-recognition engine ships as a Node `worker_threads` Worker using the `@kutalia/whisper-node-addon` N-API binding. No external runtime (.NET, Python, etc.) is required.
 
+> **Min input level has a 1% floor.** Whisper only transcribes an utterance once the input
+> level drops below the threshold for 800 ms. A threshold of 0 used to mean "gate disabled",
+> which held the gate open permanently — nothing flushed on silence, so transcription waited
+> for the 30 s max-utterance cap and the buffer grew without bound. 0 is now clamped to 1%,
+> including for existing configs. Raise it if room noise keeps the gate open.
+
 ### Quick Start
 
 ```powershell

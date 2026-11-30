@@ -45,7 +45,7 @@ export function createWhisperPageState() {
   const busy = ref(false)
   const preflightResult = ref<WhisperPreflightResult | null>(null)
   const showDiscardConfirm = ref(false)
-  const minLevelDraft = ref(0)
+  const minLevelDraft = ref(1)
   const gainDraft = ref(100)
   const minUtteranceDraft = ref(350)
   const modelDirDraft = ref('')
@@ -53,7 +53,7 @@ export function createWhisperPageState() {
   const modelPathDraft = ref('')
   const advancedOpen = ref(false)
   watch(status, (s) => {
-    minLevelDraft.value = s.minInputLevel
+    minLevelDraft.value = Math.max(1, s.minInputLevel)
     gainDraft.value = Math.round(s.inputGain * 100)
     minUtteranceDraft.value = s.minUtteranceMs
   }, { immediate: true })
@@ -254,7 +254,7 @@ export function createWhisperPageState() {
   }
   async function commitAudioSettings() {
     await updateSettings({
-      minInputLevel: minLevelDraft.value,
+      minInputLevel: Math.max(1, minLevelDraft.value),
       inputGain: gainDraft.value / 100,
       minUtteranceMs: minUtteranceDraft.value
     })
