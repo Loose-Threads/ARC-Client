@@ -152,11 +152,39 @@ class UpdaterService {
     autoUpdater.on('error', (err: Error) => {
       this.emit({
         state: 'error',
-        message: err?.message ?? 'Update failed',
+        message: this.friendlyError(err),
         lastCheckedAt: new Date().toISOString()
       })
       debug.warn(`[updater] error: ${err?.message}`)
     })
+  }
+
+  /**
+   * Turn an electron-updater failure into something a user can act on.
+   *
+   * The raw error is a multi-line HTTP dump with headers and a stack, which
+   * is useless in a settings card. The common case by far is a release with
+   * no update manifest — every build published before the updater existed
+   * shipped only a .7z — and that is not a fault the user can fix.
+   */
+  private friendlyError(err: Error | null | undefined): string {
+    const raw = err?.message ?? ''
+    const code = (err as { code?: string } | null)?.code ?? ''
+    if (code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' || /Cannot find (latest|beta|alpha)\.yml/i.test(raw)) {
+      return 'No update has been published for this channel yet.'
+    }
+    if (/404/.test(raw)) {
+      return 'The update feed could not be found. No update may be published yet.'
+    }
+    if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ERR_INTERNET_DISCONNECTED|ERR_NETWORK/i.test(raw + code)) {
+      return 'Could not reach the update server. Check your connection and try again.'
+    }
+    if (/ERR_CHECKSUM_MISMATCH/i.test(raw + code)) {
+      return 'The downloaded update failed its integrity check and was discarded.'
+    }
+    // Fall back to the first line only — never the headers/stack dump.
+    const firstLine = raw.split('\n').find((line) => line.trim()) ?? ''
+    return firstLine ? firstLine.slice(0, 200) : 'Update check failed.'
   }
 
   /**
@@ -222,9 +250,9 @@ class UpdaterService {
     try {
       await autoUpdater.checkForUpdates()
     } catch (err) {
-      const message = (err as Error)?.message ?? 'Update check failed'
+      const message = this.friendlyError(err as Error)
       this.emit({ state: 'error', message, lastCheckedAt: new Date().toISOString() })
-      if (manual) debug.warn(`[updater] manual check failed: ${message}`)
+      if (manual) debug.warn(`[updater] manual check failed: ${(err as Error)?.message}`)
     }
     return this.getStatus()
   }
@@ -237,7 +265,7 @@ class UpdaterService {
       this.emit({ state: 'downloading', percent: 0, message: null })
       await autoUpdater.downloadUpdate()
     } catch (err) {
-      this.emit({ state: 'error', message: (err as Error)?.message ?? 'Download failed' })
+      this.emit({ state: 'error', message: this.friendlyError(err as Error) })
     }
     return this.getStatus()
   }
