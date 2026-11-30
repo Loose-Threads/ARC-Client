@@ -121,8 +121,6 @@ const api = {
   hyperateUpdateTrackerState: (deviceId: string, enabled: boolean) => ipcRenderer.invoke('hyperate-update-tracker-state', deviceId, enabled),
   hyperateGetAutostart: () => ipcRenderer.invoke('hyperate-get-autostart'),
   hyperateSetAutostart: (enabled: boolean) => ipcRenderer.invoke('hyperate-set-autostart', enabled),
-  hyperateGetApiKeyState: () => ipcRenderer.invoke('hyperate-get-api-key-state'),
-  hyperateSetApiKey: (apiKey: string) => ipcRenderer.invoke('hyperate-set-api-key', apiKey),
   // HypeRate History API
   hyperateGetHistory: (trackerId: string, fromMs: number, toMs: number, maxPoints?: number) => ipcRenderer.invoke('hyperate-get-history', trackerId, fromMs, toMs, maxPoints),
   hyperateGetStats: (trackerId: string, fromMs: number, toMs: number) => ipcRenderer.invoke('hyperate-get-stats', trackerId, fromMs, toMs),

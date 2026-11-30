@@ -59,6 +59,7 @@
     "files": [
       "out/**/*",
       "Assets/**/*",
+      "secrets.json",
       "package.json",
       "!node_modules/**/*.md",
       "!node_modules/**/*.txt",

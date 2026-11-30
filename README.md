@@ -387,8 +387,9 @@ publisher.
 
 ### API Keys & Secrets
 
-Create a `secrets.json` file **in your data folder** (`%LOCALAPPDATA%\ARC-OSC Client`
-by default) using `secrets.example.json` as a template:
+`secrets.json` holds the app's shared service keys and **is bundled into the
+build** (it is listed in `build.files` and read from inside the asar at
+runtime). Create it in the repository root from `secrets.example.json`:
 
 ```json
 {
@@ -397,8 +398,12 @@ by default) using `secrets.example.json` as a template:
 }
 ```
 
-`secrets.json` is no longer bundled into the build — it is user data and must never
-ship with the app.
+The file is gitignored, so it never enters version control — but it **does**
+ship inside the installer. Anyone who unpacks the asar can read it, so only
+put keys here that are meant to be shared by all users of the app.
+
+A `secrets.json` in the data folder (`%LOCALAPPDATA%\ARC-OSC Client`) takes
+priority over the bundled one, which is useful for local overrides.
 
 ### OSCGoesBrrr Configuration
 
@@ -529,7 +534,7 @@ ARC-Client/
 │       └── assets/      # Global styles
 ├── electron.vite.config.ts # Electron Vite build configuration
 ├── package.json         # Dependencies & scripts
-├── secrets.example.json # Template for the user's secrets.json
+├── secrets.example.json # Template for secrets.json (bundled at build)
 ├── tsconfig.json        # Shared TypeScript config
 ├── tsconfig.node.json   # Main/preload TypeScript config
 ├── tsconfig.web.json    # Renderer TypeScript config
