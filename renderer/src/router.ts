@@ -97,6 +97,11 @@ const router = createRouter({
       path: '/soundboard',
       name: 'soundboard',
       component: () => import('./pages/SoundBoardPage.vue')
+    },
+    {
+      path: '/rave-safe',
+      name: 'rave-safe',
+      component: () => import('./pages/RaveSafePage.vue')
     }
   ]
 })
