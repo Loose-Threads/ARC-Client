@@ -24,6 +24,10 @@ interface AppSettings {
   openShockSessionUsername: string
   savedHyperateApiKey: string
   updateChannel?: 'stable' | 'beta'
+  // Theme preset, density, font scale, accent and motion preference. Owned by
+  // the renderer, which is the only side that knows the shape; the main
+  // process stores it opaquely so adding a theme needs no change here.
+  appearance?: Record<string, unknown>
   [key: string]: unknown
 }
 
@@ -447,7 +451,8 @@ class ConfigManager {
       savedOpenShockPassword: this.config.appSettings?.savedOpenShockPassword || '',
       openShockSessionUsername: this.config.appSettings?.openShockSessionUsername || '',
       savedHyperateApiKey: this.config.appSettings?.savedHyperateApiKey || '',
-      updateChannel: this.config.appSettings?.updateChannel === 'beta' ? 'beta' : 'stable'
+      updateChannel: this.config.appSettings?.updateChannel === 'beta' ? 'beta' : 'stable',
+      appearance: this.config.appSettings?.appearance
     }
   }
   updateAppSettings(settings: Partial<AppSettings> & { logLevel?: string }): boolean {
@@ -496,6 +501,11 @@ class ConfigManager {
     }
     if (settings.updateChannel === 'stable' || settings.updateChannel === 'beta') {
       this.config.appSettings.updateChannel = settings.updateChannel
+    }
+    if (settings.appearance !== undefined) {
+      // Stored opaquely: the renderer owns the shape, so a new theme or
+      // appearance field persists without a change here.
+      this.config.appSettings.appearance = settings.appearance
     }
     debug.info(`Final app settings`)
     const saveResult = this.saveConfig()
