@@ -42,6 +42,8 @@ const {
   editName,
   primaryTracker,
   trackerId,
+  selectedChartTrackerId,
+  chartTrackerLabel,
   statusClass,
   statusText,
   toggleButtonLabel,
@@ -95,6 +97,22 @@ const {
 
     <div class="card">
       <h3>Heart Rate Graph</h3>
+      <div class="hr-chart-source">
+        <label for="hr-chart-tracker">Data source:</label>
+        <select
+          id="hr-chart-tracker"
+          class="hr-retention-select"
+          :value="selectedChartTrackerId"
+          :disabled="trackers.length === 0"
+          @change="selectedChartTrackerId = ($event.target as HTMLSelectElement).value"
+        >
+          <option v-if="trackers.length === 0" value="">No trackers</option>
+          <option v-for="tracker in trackers" :key="tracker.deviceId" :value="tracker.deviceId">
+            {{ tracker.name || tracker.deviceId }}{{ tracker.isPrimary ? ' (primary)' : '' }}
+          </option>
+        </select>
+        <span class="hr-chart-source-hint">{{ chartTrackerLabel }}</span>
+      </div>
       <div class="chart-controls">
         <div class="hr-range-group">
           <button v-for="preset in ['60s','5m','15m','1h','6h','24h','7d','30d']" :key="preset"
@@ -240,6 +258,24 @@ const {
 </template>
 
 <style scoped>
+.hr-chart-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 2px;
+  flex-wrap: wrap;
+}
+.hr-chart-source label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.hr-chart-source-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
 .chart-controls {
   display: flex;
   align-items: center;
@@ -261,14 +297,15 @@ const {
 }
 .hr-datetime-input {
   padding: 4px 6px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--border-default);
   border-radius: 4px;
   font-size: 12px;
-  background: #fff;
-  color: #333;
+  background: var(--input-bg);
+  color: var(--input-text);
+  color-scheme: dark;
 }
 .hr-custom-arrow {
-  color: #666;
+  color: var(--text-tertiary);
   font-size: 12px;
 }
 .hr-live-btn {
@@ -281,26 +318,26 @@ const {
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s;
-  border: 1px solid #ddd;
+  border: 1px solid var(--border-default);
 }
 .hr-live-btn-active {
-  background: #27ae60;
-  color: #fff;
-  border-color: #27ae60;
+  background: var(--color-success);
+  color: var(--text-inverse);
+  border-color: var(--color-success);
 }
 .hr-live-btn-idle {
-  background: #f0f0f0;
-  color: #999;
-  border-color: #ddd;
+  background: var(--surface-secondary);
+  color: var(--text-tertiary);
+  border-color: var(--border-default);
 }
 .hr-live-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #ccc;
+  background: var(--border-default);
 }
 .hr-live-dot-active {
-  background: #fff;
+  background: var(--text-inverse);
   animation: hr-dot-pulse 1.5s ease-in-out infinite;
 }
 @keyframes hr-dot-pulse {
@@ -309,9 +346,9 @@ const {
 }
 .hr-range-btn {
   padding: 4px 10px;
-  border: 1px solid #ddd;
-  background: #fff;
-  color: #666;
+  border: 1px solid var(--border-default);
+  background: var(--surface-secondary);
+  color: var(--text-tertiary);
   cursor: pointer;
   font-size: 12px;
   transition: all 0.15s;
@@ -326,13 +363,13 @@ const {
   border-left: none;
 }
 .hr-range-btn:hover {
-  color: #333;
-  background: #f8f8f8;
+  color: var(--text-primary);
+  background: var(--surface-secondary-strong);
 }
 .hr-range-btn.active {
-  background: #3498db;
-  color: #fff;
-  border-color: #3498db;
+  background: var(--accent-secondary);
+  color: var(--text-inverse);
+  border-color: var(--accent-secondary);
   font-weight: 600;
 }
 .hr-retention-group {
@@ -343,10 +380,12 @@ const {
 }
 .hr-retention-select {
   padding: 3px 6px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--border-default);
   border-radius: 4px;
   font-size: 12px;
-  background: #fff;
+  background: var(--input-bg);
+  color: var(--input-text);
+  color-scheme: dark;
 }
 .chart-wrapper {
   height: 280px;
@@ -362,12 +401,12 @@ const {
   font-size: 12px;
 }
 .hr-stat-label {
-  color: #999;
+  color: var(--text-tertiary);
   margin-right: 4px;
 }
 .hr-stat-val {
   font-weight: 600;
-  color: #333;
+  color: var(--text-primary);
 }
 .tracker-item {
   display: flex;
@@ -375,31 +414,32 @@ const {
   align-items: center;
   padding: 10px;
   margin-bottom: 10px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--border-default);
   border-radius: 4px;
-  background: #fff;
+  background: var(--surface-2);
+  color: var(--text-primary);
   transition: background-color 0.3s ease;
 }
 
 .tracker-item-primary {
-  border-color: #2ecc71;
-  background: #f8fff8;
+  border-color: var(--color-success);
+  background: var(--color-success-soft);
 }
 
 .tracker-item-dark {
-  background: #34495e;
-  border-color: #2c3e50;
-  color: #ecf0f1;
+  background: var(--surface-2);
+  border-color: var(--border-default);
+  color: var(--text-primary);
 }
 
 .tracker-item-primary-dark {
-  background: #2d4a2d;
-  border-color: #27ae60;
+  background: var(--color-success-soft);
+  border-color: var(--color-success);
 }
 
 .hyperate-primary-badge {
-  background: #2ecc71;
-  color: #fff;
+  background: var(--color-success);
+  color: var(--text-inverse);
   padding: 2px 6px;
   border-radius: 3px;
   font-size: 10px;
@@ -419,7 +459,7 @@ const {
 
   50% {
     transform: scale(1.05);
-    color: #e74c3c;
+    color: var(--color-danger);
   }
 
   100% {
@@ -436,15 +476,15 @@ const {
 }
 :root[data-theme="gothic"] .heart-rate-active,
 :root[data-theme="gothic-purple"] .heart-rate-active {
-  text-shadow: 0 0 24px rgba(220, 20, 60, 0.7);
+  text-shadow: 0 0 24px var(--color-danger-soft);
 }
 :root[data-theme="terminal"] .heart-rate-active {
-  text-shadow: 0 0 24px rgba(255, 176, 0, 0.7);
+  text-shadow: 0 0 24px var(--color-warning-soft);
   font-weight: 700;
 }
 
 .status-indicator.status-error {
-  background-color: #e74c3c !important;
+  background-color: var(--color-danger) !important;
   animation: blink 1s infinite;
 }
 
@@ -473,34 +513,34 @@ const {
 }
 
 .hyperate-tracker-meta {
-  color: #666;
+  color: var(--text-tertiary);
 }
 
 .hyperate-tracker-meta-dark {
-  color: #bdc3c7;
+  color: var(--text-secondary);
 }
 
 .hyperate-status-active {
-  color: #2ecc71;
+  color: var(--color-success);
 }
 
 .hyperate-status-inactive {
-  color: #95a5a6;
+  color: var(--text-tertiary);
 }
 
 .hyperate-empty-state {
-  color: #666;
+  color: var(--text-secondary);
   text-align: center;
   padding: 10px;
 }
 
 .hyperate-modal-title {
-  color: #2c3e50;
+  color: var(--text-primary);
   margin: 0;
 }
 
 .hyperate-modal-help {
-  color: #666;
+  color: var(--text-tertiary);
 }
 
 .hyperate-modal-field {
@@ -508,7 +548,9 @@ const {
 }
 
 .hyperate-readonly-input {
-  background-color: #f5f5f5;
+  background-color: var(--surface-2);
+  color: var(--text-muted);
+  border-color: var(--border-default);
 }
 
 .hyperate-modal-footer {
@@ -530,75 +572,5 @@ const {
     flex-wrap: wrap;
     gap: 6px;
   }
-}
-
-:global(.hyperate-primary-badge) {
-  background: var(--color-success);
-  color: var(--text-inverse);
-}
-
-:global(.hyperate-modal-title) {
-  color: var(--text-primary);
-}
-
-:global(.hyperate-modal-help) {
-  color: var(--text-tertiary);
-}
-
-:global(.hyperate-empty-state) {
-  color: var(--text-secondary);
-}
-
-:global(.hyperate-status-inactive) {
-  color: var(--text-tertiary);
-}
-
-:global(.hyperate-readonly-input) {
-  background-color: var(--surface-2);
-  color: var(--text-muted);
-  border-color: var(--surface-secondary-strong);
-}
-
-:global(pre) {
-  background: var(--surface-secondary) !important;
-  color: var(--text-primary) !important;
-}
-:global(.hr-range-btn) {
-  border-color: var(--border-default);
-  background: var(--surface-secondary);
-  color: var(--text-tertiary);
-}
-:global(.hr-range-btn:hover) {
-  color: var(--text-primary);
-  background: var(--surface-secondary-strong);
-}
-:global(.hr-range-btn.active) {
-  background: var(--accent-secondary);
-  color: var(--text-inverse);
-  border-color: var(--accent-secondary);
-}
-:global(.hr-retention-select) {
-  border-color: var(--border-default);
-  background: var(--surface-secondary);
-  color: var(--text-primary);
-}
-:global(.hr-stat-val) {
-  color: var(--text-primary);
-}
-:global(.hr-datetime-input) {
-  border-color: var(--border-default);
-  background: var(--surface-secondary);
-  color: var(--text-primary);
-}
-:global(.hr-custom-arrow) {
-  color: var(--text-tertiary);
-}
-:global(.hr-live-btn-idle) {
-  background: var(--surface-secondary);
-  color: var(--text-tertiary);
-  border-color: var(--border-default);
-}
-:global(.hr-live-dot) {
-  background: var(--border-default);
 }
 </style>
