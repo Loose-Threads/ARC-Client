@@ -107,6 +107,8 @@ class OSCQueryService extends EventEmitter {
     _currentVRChatOscQueryAddress: string | null
     _currentVRChatOscAddress: string | null
     _currentVRChatServiceName: string | null
+    _lockedSourceIp: string | null
+    _discoveredVRChat: Map<string, { name: string; ip: string; oscPort: number | null; local: boolean }>
     _livenessCheckFailures: number
     _lastOscMessageTime: number | null
     _oscFlowMonitorInterval: ReturnType<typeof setInterval> | null
@@ -157,6 +159,8 @@ class OSCQueryService extends EventEmitter {
         this._currentVRChatOscQueryAddress = null // Track current VRChat OSCQuery address
         this._currentVRChatOscAddress = null // Track current VRChat OSC address
         this._currentVRChatServiceName = null // Track VRChat's service name to detect restarts
+        this._lockedSourceIp = null // Pinned VRChat source IP (household disambiguation)
+        this._discoveredVRChat = new Map() // Every VRChat instance seen via mDNS
         // Liveness & health monitoring
         this._livenessCheckFailures = 0 // Count consecutive liveness check failures
         this._lastOscMessageTime = null // Track last received OSC message
@@ -397,10 +401,16 @@ class OSCQueryService extends EventEmitter {
      * By default, all messages are forwarded unless they match an unsubscription pattern
      * @private
      */
-    _handleOscMessage(oscMsg: { address: string; args?: { value?: unknown; type?: string }[] }): void {
+    _handleOscMessage(oscMsg: { address: string; args?: { value?: unknown; type?: string }[] }, packetInfo?: { address?: string }): void {
         const address = oscMsg.address
         // Update last OSC message time for health monitoring
         this._lastOscMessageTime = Date.now()
+        // Source lock: when the user has pinned a VRChat instance, ignore packets
+        // from any other machine on the network. This is routing only — the value
+        // is never inspected, clamped or limited.
+        if (this._lockedSourceIp && packetInfo?.address && packetInfo.address !== this._lockedSourceIp) {
+            return
+        }
         // Check if this message matches any unsubscription (if so, ignore it)
         const isUnsubscribed = this._matchesUnsubscription(address)
         if (isUnsubscribed) {
@@ -662,8 +672,8 @@ class OSCQueryService extends EventEmitter {
                 metadata: true
             })
             // Setup OSC message handler
-            this.oscUdpPort.on('message', (oscMsg) => {
-                this._handleOscMessage(oscMsg)
+            this.oscUdpPort.on('message', (oscMsg, _timeTag, info) => {
+                this._handleOscMessage(oscMsg, info)
             })
             // Advertise only after the UDP endpoint has successfully bound.
             await new Promise<void>((resolve, reject) => {
@@ -879,6 +889,14 @@ class OSCQueryService extends EventEmitter {
         }
         const host = this._resolveServiceHost(service)
         if (!host) return
+        // Record every instance so the UI can offer a picker when a household
+        // has more than one VRChat on the network.
+        this._discoveredVRChat.set(serviceName, {
+            name: serviceName,
+            ip: host,
+            oscPort: this._discoveredVRChat.get(serviceName)?.oscPort ?? null,
+            local: this._localIpAddresses.includes(host) || this._isLoopback(host)
+        })
         const key = serviceName + ':' + host + ':' + port
         if (this._discoveryInFlight.has(key)) return
         this._discoveryInFlight.add(key)
@@ -895,6 +913,10 @@ class OSCQueryService extends EventEmitter {
                 if (!this.isRunning || generation !== this._discoveryGeneration) return
                 if (oscPort) {
                     const oscAddress = `${host}:${oscPort}`
+                    const known = this._discoveredVRChat.get(serviceName)
+                    if (known) {
+                        known.oscPort = oscPort
+                    }
                     debug.info(`[OSCQuery] VRChat OSC port: ${oscPort} -> connection established`)
                     // Check if VRChat restarted (different service name)
                     if (this._currentVRChatServiceName && this._currentVRChatServiceName !== serviceName) {
@@ -1205,6 +1227,23 @@ class OSCQueryService extends EventEmitter {
      */
     getVRChatOscAddress(): string | null {
         return this._currentVRChatOscAddress
+    }
+    /**
+     * List every VRChat instance discovered on the network, for the picker.
+     */
+    getDiscoveredVRChat(): { name: string; ip: string; oscPort: number | null; local: boolean }[] {
+        return Array.from(this._discoveredVRChat.values())
+    }
+    /**
+     * Pin the VRChat instance ARC should listen to. Packets from any other
+     * source IP are ignored. Passing null clears the lock.
+     */
+    setSelectedVRChat(ip: string | null): void {
+        this._lockedSourceIp = ip
+        console.log(`[OSCQuery] Source lock ${ip ? `set to ${ip}` : 'cleared'}`)
+    }
+    getSelectedVRChat(): string | null {
+        return this._lockedSourceIp
     }
     /**
      * Stop the OSC Query service

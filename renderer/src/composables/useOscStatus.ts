@@ -31,6 +31,8 @@ const targetPort = ref(9000)
 const targetAddress = ref('127.0.0.1')
 const oscQueryBindAddress = ref('0.0.0.0')
 const forcedOscMode = ref(false)
+const discoveredVrchat = ref<{ name: string; ip: string; oscPort: number | null; local: boolean }[]>([])
+const selectedVrchatIp = ref<string | null>(null)
 const additionalConnections = ref<OscConnection[]>([])
 const unsubscriptions = ref<string[]>([])
 const blockedParams = ref<BlockedParam[]>([])
@@ -85,6 +87,7 @@ export function useOscStatus() {
     oscQueryBindAddress.value = config.oscQueryBindAddress ?? '0.0.0.0'
     const settings = await api.getAppSettings()
     forcedOscMode.value = !!settings?.forcedOscMode
+    selectedVrchatIp.value = settings?.selectedVRChatIp ?? null
     if (config.additionalOscConnections) {
       additionalConnections.value = config.additionalOscConnections
     }
@@ -121,6 +124,19 @@ export function useOscStatus() {
     } else {
       forcedOscMode.value = !enabled
       debugLog(result?.error || 'Failed to change Forced OSC Mode', 'error')
+    }
+    return result
+  }
+  async function refreshDiscoveredVrchat() {
+    discoveredVrchat.value = await api.oscQueryGetDiscoveredVrchat()
+  }
+  async function selectVrchat(ip: string | null) {
+    const result = await api.oscQuerySelectVrchat(ip)
+    if (result?.success) {
+      selectedVrchatIp.value = result.selected ?? null
+      debugLog(ip ? `Locked to VRChat at ${ip}` : 'VRChat source lock cleared')
+    } else {
+      debugLog(result?.error || 'Failed to select VRChat', 'error')
     }
     return result
   }
@@ -320,6 +336,8 @@ export function useOscStatus() {
     targetAddress,
     oscQueryBindAddress,
     forcedOscMode,
+    discoveredVrchat,
+    selectedVrchatIp,
     additionalConnections,
     unsubscriptions,
     blockedParams,
@@ -328,6 +346,8 @@ export function useOscStatus() {
     toggleOsc,
     updateOscPorts,
     setForcedOscMode,
+    refreshDiscoveredVrchat,
+    selectVrchat,
     oscQueryForceReconnect,
     oscQueryResetAll,
     addConnection,
