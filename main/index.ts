@@ -931,6 +931,10 @@ ipcMain.handle('set-app-settings', (_event, newSettings: any) => {
   if (!result) {
     debug.error('Failed to save app settings to config file')
   }
+  // Keep the in-memory serverConfig in sync with the persisted settings.
+  // set-config persists serverConfig wholesale, so a stale appSettings here
+  // would revert settings saved through this handler on the next config write.
+  serverConfig.appSettings = configManager.getAppSettings()
   // Push autostatus telemetry toggle immediately to the websocket
   // manager so the next engine ping respects the new state and any
   // backlog drains in arrival order (no restart required).
