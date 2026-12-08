@@ -506,8 +506,13 @@ function initWebSocket() {
 // handleDirectOscMessage: Shared receive pipeline for direct-port OSC (Forced
 // OSC Mode). Mirrors the OSCQuery 'osc-message' handler so addons, the renderer
 // and WebSocket forwarding behave identically. Pure pass-through.
-function handleDirectOscMessage(oscMsg: any): void {
+function handleDirectOscMessage(oscMsg: any, packetInfo?: { address?: string }): void {
   if (!oscMsg || typeof oscMsg.address !== 'string') {
+    return
+  }
+  // Same source lock as the OSCQuery path: routing only, values untouched.
+  const lockedIp = configManager.getAppSettings().selectedVRChatIp
+  if (lockedIp && packetInfo?.address && packetInfo.address !== lockedIp) {
     return
   }
   const firstArg = Array.isArray(oscMsg.args) ? oscMsg.args[0] : oscMsg.args
@@ -657,8 +662,8 @@ async function initOscServer() {
   // Direct-port receive path (Forced OSC Mode). Feeds the same pipeline the
   // OSCQuery listener uses so addons, the renderer and WebSocket forwarding all
   // keep working. Pure pass-through: no filtering or value inspection.
-  oscService.on('message', (oscMsg: any) => {
-    handleDirectOscMessage(oscMsg)
+  oscService.on('message', (oscMsg: any, info?: { address?: string }) => {
+    handleDirectOscMessage(oscMsg, info)
   })
   // Initialize and start the service
   if (await oscService.initialize(
