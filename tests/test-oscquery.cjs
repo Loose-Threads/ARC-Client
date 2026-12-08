@@ -48,7 +48,7 @@
 //      uses packet source ................ _resolveServiceHost() selection
 //   2. cached discovery retries a temporarily unavailable HTTP endpoint;
 //      reconnect emits cleared state .... discovery retry + forceReconnect()
-//   3. real mDNS -> loopback HTTP HOST_INFO -> OSC UDP delivery, then clean
+//   3. real mDNS -> LAN HTTP HOST_INFO -> OSC UDP delivery, then clean
 //      restart .......................... full wire path + persistent restart
 //   4. publication reclaims the persistent name even while another publisher
 //      holds it ......................... probe-free name reclaim (no silent
@@ -68,6 +68,7 @@ const Module = require('node:module')
 const ts = require('typescript')
 const http = require('node:http')
 const dgram = require('node:dgram')
+const os = require('node:os')
 const { once, EventEmitter } = require('node:events')
 const { Bonjour } = require('bonjour-service')
 const osc = require('osc')
@@ -140,7 +141,7 @@ test('cached discovery retries a temporarily unavailable HTTP endpoint; reconnec
     }
 })
 
-test('real mDNS -> loopback HTTP HOST_INFO -> OSC UDP delivery, then clean restart', { timeout: 45000 }, async () => {
+test('real mDNS -> LAN HTTP HOST_INFO -> OSC UDP delivery, then clean restart', { timeout: 45000 }, async () => {
     const service = new OSCQueryService()
     service.on('error', error => { throw error })
     const observer = new Bonjour({ bind: '0.0.0.0' })
@@ -152,7 +153,16 @@ test('real mDNS -> loopback HTTP HOST_INFO -> OSC UDP delivery, then clean resta
         assert.equal(service.bonjourService.published, true)
         await until(() => browser.services.some(found => found.name === service.appName))
         const found = browser.services.find(found => found.name === service.appName)
-        assert.deepEqual(found.addresses, ['127.0.0.1'])
+        // With the default 0.0.0.0 bind, ARC advertises a real LAN IPv4 (not
+        // loopback) so remote VRChat can reach the OSC receiver.
+        const lanIps = Object.values(os.networkInterfaces()).flat()
+            .filter(e => e && e.family === 'IPv4' && !e.internal).map(e => e.address)
+        const expectedIp = lanIps.length > 0 ? service.oscAdvertisedIp : '127.0.0.1'
+        assert.deepEqual(found.addresses, [expectedIp])
+        if (lanIps.length > 0) {
+            assert.ok(lanIps.includes(service.oscAdvertisedIp), 'advertised IP must be a local LAN IPv4')
+            assert.ok(!service.oscAdvertisedIp.startsWith('127.'), 'advertised IP must not be loopback when a LAN interface exists')
+        }
         const packetReceived = new Promise(resolve => {
             const mdns = observer.server.mdns
             const listener = packet => {
@@ -166,7 +176,7 @@ test('real mDNS -> loopback HTTP HOST_INFO -> OSC UDP delivery, then clean resta
         service.triggerDiscovery()
         await packetReceived
         const host = await get(found.port, '?HOST_INFO')
-        assert.equal(host.OSC_IP, '127.0.0.1')
+        assert.equal(host.OSC_IP, expectedIp)
         assert.equal(host.OSC_PORT, service.oscPort)
         const tree = await get(found.port, '')
         assert.equal(tree.CONTENTS.avatar.CONTENTS.parameters.ACCESS, 2)
