@@ -40,6 +40,10 @@ interface HyperateConfig {
   trackers: string[]
   trackerNames: Record<string, string>
   trackerStates: Record<string, boolean>
+  // -1 means keep heart-rate history forever. Heart-rate samples are tiny
+  // (three integers per row), so unlimited is the sane default.
+  retentionDays: number
+  captureRateMs: number
   [key: string]: unknown
 }
 
@@ -231,7 +235,9 @@ class ConfigManager {
         primaryTracker: null,
         trackers: [],
         trackerNames: {},
-        trackerStates: {}
+        trackerStates: {},
+        retentionDays: -1,
+        captureRateMs: 2000
       },
       // Whisper configuration
       whisper: {
@@ -670,7 +676,9 @@ class ConfigManager {
         primaryTracker: null,
         trackers: [],
         trackerNames: {},
-        trackerStates: {}
+        trackerStates: {},
+        retentionDays: -1,
+        captureRateMs: 2000
       }
     }
     return { ...this.config.hyperate }
