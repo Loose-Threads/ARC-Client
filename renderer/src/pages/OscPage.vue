@@ -102,6 +102,25 @@ const {
           <input id="oscquery-bind-address-settings" v-model="oscQueryBindAddress" type="text" />
         </div>
       </div>
+      <div class="osc-settings-group">
+        <h4 class="osc-settings-heading">Forced OSC Mode</h4>
+        <div class="form-group">
+          <label for="forced-osc-mode">
+            <input
+              id="forced-osc-mode"
+              type="checkbox"
+              :checked="forcedOscMode"
+              @change="setForcedOscMode(($event.target as HTMLInputElement).checked)"
+            />
+            Use direct VRChat ports (disable OSCQuery)
+          </label>
+          <small class="osc-settings-hint">
+            Sends to VRChat on port 9000 and receives on the Legacy Incoming OSC Port above.
+            OSCQuery discovery and advertisement are turned off. This can conflict with other
+            OSC apps that already hold the receive port; ARC will refuse to enable if the port is taken.
+          </small>
+        </div>
+      </div>
       <button class="btn btn-primary" type="button" @click="updateOscPorts">Update OSC Configuration</button>
     </div>
 
