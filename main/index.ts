@@ -495,7 +495,7 @@ function initWebSocket() {
     })
   }
 }
-function initOscServer() {
+async function initOscServer() {
   if (oscService) {
     debug.info('Stopping existing OSC service before reinitialization...')
     oscService.stop()
@@ -594,7 +594,7 @@ function initOscServer() {
     sendToRenderer('osc-server-status', status)
   })
   // Initialize and start the service
-  if (oscService.initialize(
+  if (await oscService.initialize(
     serverConfig.legacyOscPort,
     serverConfig.targetOscPort,
     serverConfig.targetOscAddress
@@ -915,7 +915,7 @@ ipcMain.handle('set-config', (_event, newConfig: any) => {
     oscService.updateAdditionalConnections(serverConfig.additionalOscConnections)
   } else if (portsChanged || !oscEnabled) {
     debug.info('OSC configuration changed, restarting OSC service')
-    initOscServer()
+    void initOscServer()
     initOscClient()
   } else if (!additionalConnectionsChanged) {
     debug.info('No OSC configuration changes detected')
@@ -1360,7 +1360,7 @@ ipcMain.handle('websocket-set-forwarding', (_event, enabled: boolean) => {
     return { success: false, error: error.message }
   }
 })
-ipcMain.handle('enable-osc', () => {
+ipcMain.handle('enable-osc', async () => {
   oscEnabled = true
   debug.logOscServerStateChange(true)
   debug.info('OSC explicitly enabled by user')
@@ -1375,7 +1375,7 @@ ipcMain.handle('enable-osc', () => {
       debug.error(`Error cleaning up existing OSC service: ${error.message}`)
     }
   }
-  initOscServer()
+  await initOscServer()
   initOscClient()
   return { success: true, message: 'OSC enabled' }
 })
@@ -2704,7 +2704,7 @@ app.whenReady().then(async () => {
   updateSplashProgress(70, 'Preparing services')
   if (oscEnabled) {
     debug.info('Starting OSC service...')
-    initOscServer()
+    void initOscServer()
     initOscClient()
   } else {
     if (needsOscForAutostart) {

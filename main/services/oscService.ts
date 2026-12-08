@@ -1,5 +1,6 @@
 import osc from 'osc'
 import { EventEmitter } from 'node:events'
+import dgram from 'node:dgram'
 import debug from './debugger'
 
 interface OscArg {
@@ -54,11 +55,11 @@ class OscService extends EventEmitter {
     this.targetAddress = '127.0.0.1'
     this.additionalConnections = []
   }
-  initialize(localPort: number | null = null, targetPort = 9000, targetAddress = '127.0.0.1'): boolean {
+  async initialize(localPort: number | null = null, targetPort = 9000, targetAddress = '127.0.0.1'): Promise<boolean> {
     this.targetPort = targetPort
     this.targetAddress = targetAddress
     if (localPort === null) {
-      this.localPort = this.findAvailablePort(9001, 9100)
+      this.localPort = await this.findAvailablePort(9001, 9100)
     } else {
       this.localPort = localPort
     }
@@ -441,17 +442,18 @@ class OscService extends EventEmitter {
       isListening: this.isListening
     }
   }
-  findAvailablePort(startPort: number, endPort: number): number {
-    const net = require('net')
+  async findAvailablePort(startPort: number, endPort: number): Promise<number> {
+    // Probe with a real UDP bind: the OSC receive port is UDP, so a TCP
+    // listener test reports a port free even when another app holds it for UDP.
     for (let port = startPort; port <= endPort; port++) {
-      try {
-        const server = net.createServer()
-        server.listen(port, () => {
-          server.close()
-        })
+      const available = await new Promise<boolean>((resolve) => {
+        const socket = dgram.createSocket('udp4')
+        socket.once('error', () => resolve(false))
+        socket.once('listening', () => socket.close(() => resolve(true)))
+        socket.bind(port, '0.0.0.0')
+      })
+      if (available) {
         return port
-      } catch (_error) {
-        continue
       }
     }
     return startPort
