@@ -71,6 +71,7 @@ const api = {
   setConfig: (config: any) => ipcRenderer.invoke('set-config', config),
   getAppSettings: () => ipcRenderer.invoke('get-app-settings'),
   setAppSettings: (settings: any) => ipcRenderer.invoke('set-app-settings', settings),
+  setForcedOscMode: (enabled: boolean) => ipcRenderer.invoke('set-forced-osc-mode', enabled),
   getWindowState: () => ipcRenderer.invoke('get-window-state'),
   setWindowState: (windowState: any) => ipcRenderer.invoke('set-window-state', windowState),
   enableOsc: () => ipcRenderer.invoke('enable-osc'),
