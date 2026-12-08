@@ -30,6 +30,7 @@ const localPort = ref(9001)
 const targetPort = ref(9000)
 const targetAddress = ref('127.0.0.1')
 const oscQueryBindAddress = ref('0.0.0.0')
+const forcedOscMode = ref(false)
 const additionalConnections = ref<OscConnection[]>([])
 const unsubscriptions = ref<string[]>([])
 const blockedParams = ref<BlockedParam[]>([])
@@ -82,6 +83,8 @@ export function useOscStatus() {
     targetPort.value = config.targetOscPort ?? 9000
     targetAddress.value = config.targetOscAddress ?? '127.0.0.1'
     oscQueryBindAddress.value = config.oscQueryBindAddress ?? '0.0.0.0'
+    const settings = await api.getAppSettings()
+    forcedOscMode.value = !!settings?.forcedOscMode
     if (config.additionalOscConnections) {
       additionalConnections.value = config.additionalOscConnections
     }
@@ -109,6 +112,17 @@ export function useOscStatus() {
       targetOscAddress: targetAddress.value,
       oscQueryBindAddress: oscQueryBindAddress.value
     })
+  }
+  async function setForcedOscMode(enabled: boolean) {
+    const result = await api.setForcedOscMode(enabled)
+    if (result?.success) {
+      forcedOscMode.value = !!result.enabled
+      debugLog(`Forced OSC Mode ${forcedOscMode.value ? 'enabled' : 'disabled'}`)
+    } else {
+      forcedOscMode.value = !enabled
+      debugLog(result?.error || 'Failed to change Forced OSC Mode', 'error')
+    }
+    return result
   }
   async function oscQueryForceReconnect() {
     await api.oscQueryForceReconnect()
@@ -305,6 +319,7 @@ export function useOscStatus() {
     targetPort,
     targetAddress,
     oscQueryBindAddress,
+    forcedOscMode,
     additionalConnections,
     unsubscriptions,
     blockedParams,
@@ -312,6 +327,7 @@ export function useOscStatus() {
     isClearOnCooldown,
     toggleOsc,
     updateOscPorts,
+    setForcedOscMode,
     oscQueryForceReconnect,
     oscQueryResetAll,
     addConnection,
