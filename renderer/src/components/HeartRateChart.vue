@@ -24,8 +24,22 @@ const crosshair = ref<{ x: number; y: number; time: number; value: number } | nu
 const isDragging = ref(false)
 let dragStartX = 0
 let dragLastX = 0
-const isDark = ref(false)
 let themeObserver: MutationObserver | null = null
+// Resolve CSS custom properties so the canvas follows the active theme instead
+// of baking in the original palette. Results are cached because draw() runs on
+// every animation frame while the crosshair tracks the pointer, and
+// getComputedStyle forces a style recalc. The cache is dropped whenever the
+// theme attribute changes.
+const colorCache = new Map<string, string>()
+function cssVar(name: string, fallback: string): string {
+  if (typeof window === 'undefined') return fallback
+  const cached = colorCache.get(name)
+  if (cached !== undefined) return cached
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  const resolved = v || fallback
+  colorCache.set(name, resolved)
+  return resolved
+}
 function getPlotRect() {
   return {
     x: PADDING.left,
@@ -34,11 +48,13 @@ function getPlotRect() {
     h: canvasH - PADDING.top - PADDING.bottom
   }
 }
-function getLineColor() { return '#e74c3c' }
-function getGridColor() { return isDark.value ? '#2c3e50' : '#e8e8e8' }
-function getTextColor() { return isDark.value ? '#95a5a6' : '#888' }
-function getBgColor() { return isDark.value ? '#1a1a2e' : '#ffffff' }
-function getCrosshairColor() { return isDark.value ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.12)' }
+function getLineColor() { return cssVar('--color-danger', '#f87171') }
+function getGridColor() { return cssVar('--border-subtle', '#2a2f3a') }
+function getTextColor() { return cssVar('--text-tertiary', '#8b95a3') }
+function getBgColor() { return cssVar('--app-bg-solid', '#0f1115') }
+function getCrosshairColor() { return cssVar('--border-strong', '#5a6478') }
+function getTooltipBg() { return cssVar('--surface-3', '#252a33') }
+function getTooltipBorder() { return cssVar('--border-default', '#3a4150') }
 function getTimeRange() {
   const d = props.data
   if (d.length === 0) return { minT: 0, maxT: 1 }
@@ -189,8 +205,8 @@ function drawCrosshair(plot: { x: number; y: number; w: number; h: number }) {
   if (tx + tw > plot.x + plot.w) tx = ch.x - tw - 10
   let ty = ch.y - th - 6
   if (ty < plot.y) ty = ch.y + 6
-  ctx.fillStyle = isDark.value ? '#2c3e50' : '#f8f9fa'
-  ctx.strokeStyle = isDark.value ? '#454545' : '#ddd'
+  ctx.fillStyle = getTooltipBg()
+  ctx.strokeStyle = getTooltipBorder()
   ctx.lineWidth = 1
   ctx.beginPath()
   ctx.roundRect(tx, ty, tw, th, 4)
@@ -200,19 +216,18 @@ function drawCrosshair(plot: { x: number; y: number; w: number; h: number }) {
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText(timeStr, tx + tw / 2, ty + th / 2)
-  ctx.fillStyle = '#e74c3c'
   const vw = ctx.measureText(valStr).width + 12
   let vx = ch.x + 10
   if (vx + vw > plot.x + plot.w) vx = ch.x - vw - 10
   let vy = ty - th - 4
   if (vy < plot.y) vy = ch.y + th + 6
-  ctx.fillStyle = isDark.value ? '#2c3e50' : '#f8f9fa'
-  ctx.strokeStyle = isDark.value ? '#454545' : '#ddd'
+  ctx.fillStyle = getTooltipBg()
+  ctx.strokeStyle = getTooltipBorder()
   ctx.beginPath()
   ctx.roundRect(vx, vy, vw, th, 4)
   ctx.fill()
   ctx.stroke()
-  ctx.fillStyle = '#e74c3c'
+  ctx.fillStyle = getLineColor()
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText(valStr, vx + vw / 2, vy + th / 2)
@@ -258,11 +273,11 @@ function drawStatsOverlay() {
   ctx.textBaseline = 'top'
   const items: Array<{ label: string; value: string; color: string }> = []
   if (props.data.length > 0) {
-    items.push({ label: 'NOW', value: `${props.data[props.data.length - 1].value}`, color: '#e74c3c' })
+    items.push({ label: 'NOW', value: `${props.data[props.data.length - 1].value}`, color: cssVar('--color-danger', '#f87171') })
   }
-  if (minBpm !== null) items.push({ label: 'MIN', value: String(minBpm), color: '#2ecc71' })
-  if (avgBpm !== null) items.push({ label: 'AVG', value: String(avgBpm), color: '#f39c12' })
-  if (maxBpm !== null) items.push({ label: 'MAX', value: String(maxBpm), color: '#3498db' })
+  if (minBpm !== null) items.push({ label: 'MIN', value: String(minBpm), color: cssVar('--color-success', '#4ade80') })
+  if (avgBpm !== null) items.push({ label: 'AVG', value: String(avgBpm), color: cssVar('--color-warning', '#fbbf24') })
+  if (maxBpm !== null) items.push({ label: 'MAX', value: String(maxBpm), color: cssVar('--color-info', '#5dade2') })
   let ox = PADDING.left + 8
   const oy = PADDING.top + 8
   for (const item of items) {
@@ -407,14 +422,13 @@ function handleWheel(e: WheelEvent) {
 }
 let resizeObserver: ResizeObserver | null = null
 onMounted(() => {
-  // App is dark-only — chart always renders dark. Keep the observer hook
-  // in case a future light theme is added.
-  isDark.value = true
+  // Themes are applied via [data-theme] on <html> (see useSettings), so watch
+  // the root attribute rather than a body class to repaint the canvas.
   themeObserver = new MutationObserver(() => {
-    isDark.value = true
+    colorCache.clear()
     scheduleDraw()
   })
-  themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] })
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] })
   resizeObserver = new ResizeObserver(resize)
   if (containerRef.value) resizeObserver.observe(containerRef.value)
   resize()
@@ -466,9 +480,9 @@ watch(() => [props.data, props.isLive, props.minBpm, props.maxBpm, props.avgBpm]
   gap: 5px;
   padding: 3px 10px;
   border-radius: 10px;
-  background: rgba(46, 204, 113, 0.15);
-  border: 1px solid rgba(46, 204, 113, 0.3);
-  color: #2ecc71;
+  background: var(--color-success-soft);
+  border: 1px solid var(--color-success);
+  color: var(--color-success);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.5px;
@@ -478,7 +492,7 @@ watch(() => [props.data, props.isLive, props.minBpm, props.maxBpm, props.avgBpm]
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #2ecc71;
+  background: var(--color-success);
   animation: hr-pulse 1.5s ease-in-out infinite;
 }
 @keyframes hr-pulse {
