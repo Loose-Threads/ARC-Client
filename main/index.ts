@@ -1850,7 +1850,7 @@ ipcMain.handle('hyperate-get-stats', (_event, trackerId: string, fromMs: number,
 })
 ipcMain.handle('hyperate-get-history-config', () => {
   try {
-    if (!hyperateAddon) return { retentionDays: 7 }
+    if (!hyperateAddon) return { retentionDays: -1 }
     return { retentionDays: hyperateAddon.getHistoryRetention() }
   } catch (error: any) {
     debug.error(`Failed to get HypeRate history config: ${error.message}`)
