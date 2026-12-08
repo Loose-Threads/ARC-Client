@@ -215,11 +215,11 @@ class OSCQueryService extends EventEmitter {
     async initialize(legacyPort: number | null = null, httpPort: number | null = null, bindAddress = DEFAULT_BIND_ADDRESS): Promise<void> {
         // Reuse previously assigned ports if they exist (for persistent VRChat connection)
         // Otherwise, assign new random ports on first initialization
-        if (this.assignedOscPort === null || !(await this._isPortAvailable(this.assignedOscPort))) {
+        if (this.assignedOscPort === null || !(await this._isPortAvailable(this.assignedOscPort, 'udp'))) {
             if (this.assignedOscPort !== null) {
                 console.log(`[OSCQuery] Previously assigned OSC Port ${this.assignedOscPort} is no longer available, reassigning`)
             }
-            this.assignedOscPort = await this._findAvailablePort(22000, 50000)
+            this.assignedOscPort = await this._findAvailablePort(22000, 50000, 'udp')
             console.log(`[OSCQuery] Assigned OSC Port: ${this.assignedOscPort}`)
         } else {
             console.log(`[OSCQuery] Reusing previously assigned OSC Port: ${this.assignedOscPort}`)
@@ -518,7 +518,15 @@ class OSCQueryService extends EventEmitter {
      * Find an available port
      * @private
      */
-    _isPortAvailable(port: number): Promise<boolean> {
+    _isPortAvailable(port: number, transport: 'tcp' | 'udp' = 'tcp'): Promise<boolean> {
+        if (transport === 'udp') {
+            return new Promise((resolve) => {
+                const socket = dgram.createSocket('udp4')
+                socket.once('error', () => resolve(false))
+                socket.once('listening', () => socket.close(() => resolve(true)))
+                socket.bind(port, '0.0.0.0')
+            })
+        }
         const net = require('net')
         return new Promise((resolve) => {
             const server = net.createServer()
@@ -527,12 +535,25 @@ class OSCQueryService extends EventEmitter {
             server.listen(port, '0.0.0.0')
         })
     }
-    async _findAvailablePort(min: number, max: number): Promise<number> {
+    async _findAvailablePort(min: number, max: number, transport: 'tcp' | 'udp' = 'tcp'): Promise<number> {
         const net = require('net')
         return new Promise((resolve, reject) => {
             const tryPort = (port: number) => {
                 if (port > max) {
                     reject(new Error('No available ports found'))
+                    return
+                }
+                if (transport === 'udp') {
+                    const socket = dgram.createSocket('udp4')
+                    socket.once('error', (err: NodeJS.ErrnoException) => {
+                        if (err.code === 'EADDRINUSE') {
+                            tryPort(port + 1)
+                        } else {
+                            reject(err)
+                        }
+                    })
+                    socket.once('listening', () => socket.close(() => resolve(port)))
+                    socket.bind(port, '0.0.0.0')
                     return
                 }
                 const server = net.createServer()
