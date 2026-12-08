@@ -52,7 +52,7 @@ export function useHeartRateChart() {
   const customTo = ref<number | null>(null)
   const trackerId = ref<string>('')
   const loading = ref(false)
-  const retentionDays = ref(7)
+  const retentionDays = ref(-1)
   const captureRate = ref(2000)
   const isCustomRange = ref(false)
   const customFromInput = ref('')
@@ -107,7 +107,7 @@ export function useHeartRateChart() {
   async function fetchHistoryConfig() {
     try {
       const cfg = await api.hyperateGetHistoryConfig()
-      retentionDays.value = cfg?.retentionDays ?? 7
+      retentionDays.value = cfg?.retentionDays ?? -1
     } catch {}
   }
   async function setRetention(days: number) {
@@ -231,6 +231,14 @@ export function useHeartRateChart() {
   }
   watch(isLive, () => {
     startPolling()
+  })
+  // The graph must follow whichever tracker the user selected — without this
+  // the chart keeps showing the previous tracker's history after a switch.
+  watch(trackerId, (next, prev) => {
+    if (next === prev) return
+    chartData.value = []
+    stats.value = { min: null, max: null, avg: null, count: 0, firstAt: null, lastAt: null }
+    if (next) fetchDataNow()
   })
   onMounted(() => {
     void fetchHistoryConfig()
