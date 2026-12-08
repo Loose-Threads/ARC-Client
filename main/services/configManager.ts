@@ -7,6 +7,7 @@ import { encryptData, decryptData, decryptDataWithMigration } from './encryption
 interface AppSettings {
   enableWebSocketForwarding: boolean
   forcedOscMode: boolean
+  selectedVRChatIp?: string | null
   hyperateAutostart: boolean
   whisperAutostart: boolean
   oscleashAutostart: boolean
@@ -424,6 +425,7 @@ class ConfigManager {
       logLevel: this.config.logLevel || 'info',
       enableWebSocketForwarding: this.config.appSettings?.enableWebSocketForwarding || false,
       forcedOscMode: this.config.appSettings?.forcedOscMode || false,
+      selectedVRChatIp: this.config.appSettings?.selectedVRChatIp ?? null,
       hyperateAutostart: this.config.appSettings?.hyperateAutostart || false,
       whisperAutostart: this.config.appSettings?.whisperAutostart || false,
       oscleashAutostart: this.config.appSettings?.oscleashAutostart || false,
@@ -452,6 +454,9 @@ class ConfigManager {
     }
     if (settings.forcedOscMode !== undefined) {
       this.config.appSettings.forcedOscMode = settings.forcedOscMode
+    }
+    if (settings.selectedVRChatIp !== undefined) {
+      this.config.appSettings.selectedVRChatIp = settings.selectedVRChatIp
     }
     if (settings.hyperateAutostart !== undefined) {
       this.config.appSettings.hyperateAutostart = settings.hyperateAutostart

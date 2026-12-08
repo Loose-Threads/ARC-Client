@@ -833,6 +833,11 @@ async function initOscQueryService() {
     debug.info(`OSC Query unsubscriptions loaded: ${unsubscriptions.length === 0 ? 'None (listening to all)' : unsubscriptions.join(', ')}`)
     // Start the service
     await oscQueryService.start()
+    // Restore the pinned VRChat instance (household disambiguation).
+    const savedSelection = configManager.getAppSettings().selectedVRChatIp
+    if (savedSelection) {
+      oscQueryService.setSelectedVRChat(savedSelection)
+    }
     // Attach OscGoesBrrr addon to OSC-Query service
     if (oscGoesBrrrAddon) {
       oscGoesBrrrAddon.setOscQueryService(oscQueryService)
@@ -1442,6 +1447,29 @@ ipcMain.handle('websocket-set-forwarding', (_event, enabled: boolean) => {
     debug.error(`Failed to update WebSocket forwarding setting: ${error.message}`)
     return { success: false, error: error.message }
   }
+})
+ipcMain.handle('oscquery-get-discovered-vrchat', () => {
+  if (!oscQueryService) return []
+  return oscQueryService.getDiscoveredVRChat()
+})
+ipcMain.handle('oscquery-select-vrchat', (_event, ip: string | null) => {
+  if (!oscQueryService) {
+    return { success: false, error: 'OSC Query service not initialized' }
+  }
+  oscQueryService.setSelectedVRChat(ip)
+  configManager.updateAppSettings({ selectedVRChatIp: ip })
+  serverConfig.appSettings = configManager.getAppSettings()
+  // Point outbound OSC at the chosen VRChat's discovered endpoint.
+  if (ip && oscService) {
+    const match = oscQueryService.getDiscoveredVRChat().find((entry: { ip: string; oscPort: number | null }) => entry.ip === ip)
+    if (match) {
+      oscService.setTargetConfig(match.ip, match.oscPort ?? 9000)
+      debug.info(`OSC target set to selected VRChat ${match.ip}:${match.oscPort ?? 9000}`)
+    }
+  } else if (oscService) {
+    oscService.setTargetConfig(serverConfig.targetOscAddress, serverConfig.targetOscPort)
+  }
+  return { success: true, selected: ip }
 })
 ipcMain.handle('set-forced-osc-mode', async (_event, enabled: boolean) => {
   try {
