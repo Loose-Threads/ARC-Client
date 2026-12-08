@@ -248,8 +248,9 @@ class OSCQueryService extends EventEmitter {
             entries => (entries ?? []).filter(entry => entry.family === 'IPv4').map(entry => entry.address))
         // Determine the advertised OSC IP based on bind address
         if (this.bindAddress === DEFAULT_FALLBACK_ADDRESS) {
-            // Advertise local delivery by default; select a LAN IP for remote VRChat.
-            this.oscAdvertisedIp = DEFAULT_FALLBACK_IP
+            // Advertise a real LAN IP so both same-machine and remote VRChat can
+            // reach the OSC receiver; loopback only when no LAN interface exists.
+            this.oscAdvertisedIp = this._selectAdvertisedIp()
         } else {
             // Specific bind address — advertise it directly
             this.oscAdvertisedIp = this.bindAddress
@@ -584,6 +585,33 @@ class OSCQueryService extends EventEmitter {
     _isLoopback(ip: string | null): boolean {
         if (!ip) return false
         return ip === '127.0.0.1' || ip === 'localhost' || ip.startsWith('127.')
+    }
+    /**
+     * Pick the IPv4 address to advertise when bound to all interfaces.
+     * Prefer a private LAN address (192.168/10/172.16-31) so remote VRChat on the
+     * household network can reach us, avoiding virtual adapters (WSL/Hyper-V/VPN
+     * often use 172.16-31 or CGNAT 100.64). Fall back to any non-internal IPv4,
+     * then loopback when no LAN interface exists.
+     * @private
+     */
+    _selectAdvertisedIp(): string {
+        const candidates: { address: string; score: number }[] = []
+        for (const entries of Object.values(os.networkInterfaces())) {
+            for (const entry of entries ?? []) {
+                if (entry.family !== 'IPv4' || entry.internal) continue
+                const ip = entry.address
+                let score: number
+                if (ip.startsWith('192.168.')) score = 0
+                else if (ip.startsWith('10.')) score = 1
+                else if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) score = 2
+                else if (ip.startsWith('169.254.')) score = 4
+                else score = 3
+                candidates.push({ address: ip, score })
+            }
+        }
+        if (candidates.length === 0) return DEFAULT_FALLBACK_IP
+        candidates.sort((a, b) => a.score - b.score)
+        return candidates[0].address
     }
     /**
      * Start the OSC Query service
