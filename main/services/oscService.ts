@@ -102,6 +102,13 @@ class OscService extends EventEmitter {
       })
       this.emit('error', error)
     })
+    // Receive path for direct-port (Forced OSC) mode. Without this the primary
+    // UDP port opened but never forwarded anything, so VRChat's default 9001
+    // output was silently dropped. Pure pass-through: the packet is re-emitted
+    // untouched, with the source address so callers can route by origin.
+    this.primaryUdpPort!.on("message", (oscMsg: OscMessage, _timeTag: unknown, info?: { address?: string }) => {
+      this.emit('message', oscMsg, info)
+    })
   }
   setAdditionalConnections(connections: AdditionalConnection[]): void {
     this.additionalConnections = connections || []
@@ -457,6 +464,18 @@ class OscService extends EventEmitter {
       }
     }
     return startPort
+  }
+  /**
+   * Check whether a UDP port can be bound. Used to refuse Forced OSC Mode when
+   * another application already holds VRChat's default output port.
+   */
+  async isUdpPortAvailable(port: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const socket = dgram.createSocket('udp4')
+      socket.once('error', () => resolve(false))
+      socket.once('listening', () => socket.close(() => resolve(true)))
+      socket.bind(port, '0.0.0.0')
+    })
   }
   getStatus(): {
     isListening: boolean

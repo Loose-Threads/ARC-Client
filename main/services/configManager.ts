@@ -6,6 +6,7 @@ import { encryptData, decryptData, decryptDataWithMigration } from './encryption
 
 interface AppSettings {
   enableWebSocketForwarding: boolean
+  forcedOscMode: boolean
   hyperateAutostart: boolean
   whisperAutostart: boolean
   oscleashAutostart: boolean
@@ -199,6 +200,7 @@ class ConfigManager {
       logLevel: 'info',
       appSettings: {
         enableWebSocketForwarding: false,
+        forcedOscMode: false,
         hyperateAutostart: false,
         whisperAutostart: false,
         oscleashAutostart: false,
@@ -421,6 +423,7 @@ class ConfigManager {
     return {
       logLevel: this.config.logLevel || 'info',
       enableWebSocketForwarding: this.config.appSettings?.enableWebSocketForwarding || false,
+      forcedOscMode: this.config.appSettings?.forcedOscMode || false,
       hyperateAutostart: this.config.appSettings?.hyperateAutostart || false,
       whisperAutostart: this.config.appSettings?.whisperAutostart || false,
       oscleashAutostart: this.config.appSettings?.oscleashAutostart || false,
@@ -446,6 +449,9 @@ class ConfigManager {
     }
     if (settings.enableWebSocketForwarding !== undefined) {
       this.config.appSettings.enableWebSocketForwarding = settings.enableWebSocketForwarding
+    }
+    if (settings.forcedOscMode !== undefined) {
+      this.config.appSettings.forcedOscMode = settings.forcedOscMode
     }
     if (settings.hyperateAutostart !== undefined) {
       this.config.appSettings.hyperateAutostart = settings.hyperateAutostart

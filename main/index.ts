@@ -503,6 +503,59 @@ function initWebSocket() {
     })
   }
 }
+// handleDirectOscMessage: Shared receive pipeline for direct-port OSC (Forced
+// OSC Mode). Mirrors the OSCQuery 'osc-message' handler so addons, the renderer
+// and WebSocket forwarding behave identically. Pure pass-through.
+function handleDirectOscMessage(oscMsg: any): void {
+  if (!oscMsg || typeof oscMsg.address !== 'string') {
+    return
+  }
+  const firstArg = Array.isArray(oscMsg.args) ? oscMsg.args[0] : oscMsg.args
+  const value = firstArg && typeof firstArg === 'object' && 'value' in firstArg
+    ? firstArg.value
+    : firstArg
+  const type = firstArg && typeof firstArg === 'object' && typeof firstArg.type === 'string'
+    ? firstArg.type
+    : 'f'
+  const oscData = { address: oscMsg.address, value, type, timestamp: Date.now() }
+  if (autoStatusContainer) {
+    if (oscData.address === '/avatar/change') {
+      autoStatusContainer.recordAvatarChange()
+    }
+    autoStatusContainer.handleOscMessage(oscData)
+  }
+  if (oscData.address === '/avatar/change') {
+    const localAvatarId = typeof oscData.value === 'string' && oscData.value.length > 0
+      ? oscData.value
+      : null
+    sendToRenderer('vrchat-avatar-change', { id: localAvatarId })
+  }
+  sendToRenderer('osc-received', {
+    address: oscData.address,
+    value: oscData.value,
+    type: oscData.type,
+    connectionId: null
+  })
+  const wsForwardingEnabled = serverConfig.appSettings?.enableWebSocketForwarding || false
+  if (!wsForwardingEnabled || !wsManager || !wsManager.isConnected) {
+    return
+  }
+  try {
+    wsManager.sendOscData({
+      address: oscData.address,
+      value: oscData.value,
+      type: oscData.type
+    })
+    sendToRenderer('osc-forwarded', {
+      address: oscData.address,
+      value: oscData.value,
+      type: oscData.type,
+      connectionId: null
+    })
+  } catch (error: any) {
+    debug.error(`Failed to forward direct OSC to WebSocket: ${error.message}`)
+  }
+}
 async function initOscServer() {
   if (oscService) {
     debug.info('Stopping existing OSC service before reinitialization...')
@@ -601,6 +654,12 @@ async function initOscServer() {
     const status = debug.handleOscError(err)
     sendToRenderer('osc-server-status', status)
   })
+  // Direct-port receive path (Forced OSC Mode). Feeds the same pipeline the
+  // OSCQuery listener uses so addons, the renderer and WebSocket forwarding all
+  // keep working. Pure pass-through: no filtering or value inspection.
+  oscService.on('message', (oscMsg: any) => {
+    handleDirectOscMessage(oscMsg)
+  })
   // Initialize and start the service
   if (await oscService.initialize(
     serverConfig.legacyOscPort,
@@ -610,12 +669,28 @@ async function initOscServer() {
     oscService.setAdditionalConnections(serverConfig.additionalOscConnections)
     oscService.start()
     ;(global as any).oscService = oscService
-    // Initialize OSC Query service for automatic VRChat discovery
-    void initOscQueryService()
+    if (configManager.getAppSettings().forcedOscMode) {
+      // Forced mode: no OSCQuery advertisement or discovery.
+      debug.info('Forced OSC Mode active - OSCQuery disabled, using direct VRChat ports')
+      sendToRenderer('oscquery-status', { status: 'disabled', reason: 'forced-osc-mode' })
+    } else {
+      // Initialize OSC Query service for automatic VRChat discovery
+      void initOscQueryService()
+    }
   }
 }
 async function initOscQueryService() {
   try {
+    // Forced OSC Mode deliberately drops OSCQuery: no mDNS advertisement and no
+    // discovery, so VRChat talks to the direct ports only.
+    if (configManager.getAppSettings().forcedOscMode) {
+      if (oscQueryService && oscQueryService.isRunning) {
+        await oscQueryService.stop()
+      }
+      debug.info('Forced OSC Mode active - skipping OSCQuery start')
+      sendToRenderer('oscquery-status', { status: 'disabled', reason: 'forced-osc-mode' })
+      return
+    }
     // Reuse existing instance if available, otherwise create new one
     if (!oscQueryService) {
       oscQueryService = new OSCQueryService()
@@ -1365,6 +1440,39 @@ ipcMain.handle('websocket-set-forwarding', (_event, enabled: boolean) => {
     }
   } catch (error: any) {
     debug.error(`Failed to update WebSocket forwarding setting: ${error.message}`)
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('set-forced-osc-mode', async (_event, enabled: boolean) => {
+  try {
+    const wantEnabled = !!enabled
+    if (wantEnabled) {
+      // Receiving on VRChat's output port requires binding it. Sending needs no
+      // bind, but without the receive port ARC would be send-only, so refuse
+      // rather than silently degrade.
+      const receivePort = serverConfig.legacyOscPort || 9001
+      const probe = new OscService()
+      const available = await probe.isUdpPortAvailable(receivePort)
+      if (!available) {
+        debug.warn(`Forced OSC Mode refused: UDP port ${receivePort} is already in use`)
+        return {
+          success: false,
+          error: `Another application is already using UDP port ${receivePort}. Close it or change the receive port, then try again.`
+        }
+      }
+    }
+    const result = configManager.updateAppSettings({ forcedOscMode: wantEnabled })
+    if (!result) {
+      throw new Error('Failed to save Forced OSC Mode setting')
+    }
+    serverConfig.appSettings = configManager.getAppSettings()
+    debug.info(`Forced OSC Mode ${wantEnabled ? 'enabled' : 'disabled'}`)
+    // Apply immediately: restart the OSC stack so the mode takes effect.
+    await initOscServer()
+    initOscClient()
+    return { success: true, enabled: wantEnabled }
+  } catch (error: any) {
+    debug.error(`Failed to set Forced OSC Mode: ${error.message}`)
     return { success: false, error: error.message }
   }
 })
