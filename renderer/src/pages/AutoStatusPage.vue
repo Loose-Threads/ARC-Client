@@ -306,503 +306,49 @@ const {
 </template>
 
 <style scoped>
-.autostatus-banner {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%);
-  color: #fff;
-  border-radius: 12px;
-  padding: 18px 24px;
-  margin-bottom: 24px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-  transition: background 0.3s ease;
-}
-
-.autostatus-banner-left {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.autostatus-banner-icon {
-  font-size: 32px;
-  line-height: 1;
-}
-
-.autostatus-banner-title {
-  font-size: 18px;
-  font-weight: 700;
-}
-
-.autostatus-banner-subtitle {
-  font-size: 13px;
-  opacity: 0.8;
-  margin-top: 2px;
-}
-
-.autostatus-banner-right {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.autostatus-badge {
-  padding: 4px 10px;
-  border-radius: 20px;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.autostatus-badge-ok {
-  background: rgba(46, 204, 113, 0.2);
-  color: #2ecc71;
-}
-
-.autostatus-badge-err {
-  background: rgba(231, 76, 60, 0.2);
-  color: #e74c3c;
-}
-
-.autostatus-badge-warn {
-  background: rgba(243, 156, 18, 0.2);
-  color: #f39c12;
-}
-
-.autostatus-badge-info {
-  background: rgba(52, 152, 219, 0.2);
-  color: #3498db;
-}
-/* Interactive variant of .autostatus-badge used for the autostatus
-   telemetry toggle. Looks like a badge at rest, hover reveals
-   clickability, :disabled prevents reentry while the IPC is
-   in-flight. */
-.autostatus-badge-toggle {
-  cursor: pointer;
-  border: none;
-  font-weight: 700;
-  transition: filter 0.15s ease, transform 0.1s ease;
-}
-.autostatus-badge-toggle:hover:not(:disabled) {
-  filter: brightness(1.2);
-}
-.autostatus-badge-toggle:active:not(:disabled) {
-  transform: scale(0.97);
-}
-.autostatus-badge-toggle:disabled {
-  cursor: progress;
-  opacity: 0.6;
-}
-
-.autostatus-section {
-  margin-bottom: 24px;
-}
-
-.autostatus-section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 12px;
-}
-
-.autostatus-section-header h3 {
-  font-size: 16px;
-  font-weight: 700;
-  color: #2c3e50;
-  margin: 0;
-  transition: color 0.3s ease;
-}
-
-.autostatus-section-hint {
-  font-size: 12px;
-  color: #95a5a6;
-}
-
-.autostatus-presets-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
-}
-
-.autostatus-preset-card {
-  display: block;
-  background: #fff;
-  border-radius: 10px;
-  border: 2px solid #ecf0f1;
-  overflow: hidden;
-  transition: all 0.25s ease;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.autostatus-preset-card:hover {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
-  transform: translateY(-1px);
-}
-
-.autostatus-preset-active {
-  border-color: var(--preset-accent, #3498db) !important;
-  box-shadow: 0 0 0 1px var(--preset-accent, #3498db), 0 4px 16px rgba(0, 0, 0, 0.1) !important;
-}
-
-.autostatus-presets-empty {
-  text-align: center;
-  padding: 40px 20px;
-  color: #7f8c8d;
-  border: 2px dashed #bdc3c7;
-  border-radius: 12px;
-  margin: 8px 0;
-}
-
-.autostatus-presets-empty-icon {
-  font-size: 32px;
-  margin-bottom: 8px;
-}
-
-.autostatus-preset-add-card {
-  border: 2px dashed #bdc3c7;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 120px;
-  cursor: pointer;
-  color: #7f8c8d;
-  font-weight: 600;
-  font-size: 15px;
-  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
-}
-
-.autostatus-preset-add-card:hover {
-  border-color: #3498db;
-  color: #3498db;
-  background: rgba(52, 152, 219, 0.05);
-}
+/* Only the rules global.css does not already define live here. Everything
+   else (banner, badges, preset cards, schedule rows, fields, day picker,
+   toggles, info box) is owned by global.css and already consumes theme
+   tokens — duplicating it per page only reintroduces hardcoded light
+   colours that win on specificity and fight the active theme. */
 
 .autostatus-preset-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid #f0f0f0;
-  transition: border-color 0.3s ease;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .autostatus-preset-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
-.autostatus-preset-number {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--preset-accent, #95a5a6);
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 14px;
-  flex-shrink: 0;
+.autostatus-schedule-edit-row input {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  color: var(--input-text);
+  font-size: var(--font-size-sm);
+  color-scheme: dark;
 }
 
-.autostatus-preset-name-display {
-  flex: 1;
-  min-width: 0;
-  font-weight: 600;
-  font-size: 14px;
-  color: #2c3e50;
-  transition: color 0.3s ease;
-}
-
-.autostatus-preset-actions,
-.autostatus-schedule-actions,
 .autostatus-modal-actions {
   display: flex;
-  gap: 4px;
+  gap: var(--space-2);
   align-items: center;
-}
-
-.autostatus-preset-body {
-  padding: 14px 16px;
-}
-
-.autostatus-field {
-  margin-bottom: 12px;
-}
-
-.autostatus-field label {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  color: #7f8c8d;
-  margin-bottom: 4px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  transition: color 0.3s ease;
-}
-
-.autostatus-field input,
-.autostatus-field select {
-  width: 100%;
-  padding: 8px 12px;
-  border: 1.5px solid #e0e0e0;
-  border-radius: 6px;
-  font-size: 13px;
-  background: #fafafa;
-  color: #2c3e50;
-  transition: all 0.2s ease;
-}
-
-.autostatus-field input:focus,
-.autostatus-field select:focus {
-  outline: none;
-  border-color: #3498db;
-  box-shadow: 0 0 0 3px rgba(52, 152, 219, 0.15);
-}
-
-.autostatus-field small {
-  display: block;
-  margin-top: 4px;
-  font-size: 11px;
-  color: #95a5a6;
-}
-
-.autostatus-char-count {
-  float: right;
-  font-weight: 400;
-  text-transform: none;
-  letter-spacing: 0;
-  color: #95a5a6;
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-.autostatus-schedule-empty {
-  text-align: center;
-  padding: 24px;
-  color: #95a5a6;
-  border: 1px dashed #ddd;
-  transition: all 0.3s ease;
-}
-
-.autostatus-schedule-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.autostatus-schedule-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 15px;
-  border: 1px solid #dee2e6;
-  border-radius: 8px;
-  background: #fff;
-  transition: all 0.25s ease;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
-}
-
-.autostatus-schedule-disabled {
-  opacity: 0.5;
-}
-
-.autostatus-schedule-color {
-  width: 6px;
-  height: 40px;
-  border-radius: 3px;
-  flex-shrink: 0;
-}
-
-.autostatus-schedule-details {
-  flex: 1;
-  min-width: 0;
-}
-
-.autostatus-schedule-name {
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.autostatus-schedule-time {
-  font-size: 15px;
-  font-weight: 700;
-  color: #2c3e50;
-  transition: color 0.3s ease;
-}
-
-.autostatus-schedule-time small {
-  font-weight: 400;
-  color: #f39c12;
-  margin-left: 4px;
-}
-
-.autostatus-schedule-days {
-  font-size: 12px;
-  color: #95a5a6;
-  margin-top: 2px;
-}
-
-.autostatus-schedule-preset {
-  font-size: 13px;
-  font-weight: 600;
-  color: #2c3e50;
-  white-space: nowrap;
-  transition: color 0.3s ease;
-}
-
-.autostatus-schedule-fallback {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.autostatus-schedule-fallback label {
-  font-size: 12px;
-  color: #7f8c8d;
-}
-
-.autostatus-schedule-fallback select,
-.autostatus-schedule-edit-row input {
-  padding: 6px 8px;
-  border: 1px solid #dee2e6;
-  border-radius: 4px;
-}
-
-.autostatus-schedule-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.autostatus-schedule-add {
-  padding: 16px !important;
-}
-
-.autostatus-schedule-add-row {
-  display: flex;
-  gap: 12px;
-  align-items: flex-end;
-  flex-wrap: wrap;
-}
-
-.autostatus-day-picker {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.autostatus-day-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 40px;
-  padding: 8px 10px;
-  border: 1px solid #dee2e6;
-  border-radius: 6px;
-  background: #f8f9fa;
-  cursor: pointer;
-  text-align: center;
-  line-height: 1;
-  transition: all 0.2s ease;
-}
-
-.autostatus-day-active {
-  background: #3498db;
-  border-color: #3498db;
-  color: white;
-}
-
-.autostatus-toggle {
-  width: 44px;
-  height: 24px;
-  border-radius: 12px;
-  background: #ccc;
-  position: relative;
-  cursor: pointer;
-  transition: background 0.25s ease;
-  flex-shrink: 0;
-}
-
-.autostatus-toggle-on {
-  background: #2ecc71;
-}
-
-.autostatus-toggle-knob {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: #fff;
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  transition: transform 0.25s ease;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-}
-
-.autostatus-toggle-on .autostatus-toggle-knob {
-  transform: translateX(20px);
-}
-
-.autostatus-icon-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  border: none;
-  background: rgba(0, 0, 0, 0.05);
-  color: #7f8c8d;
-  cursor: pointer;
-  font-size: 13px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s ease;
-}
-
-.autostatus-icon-btn:hover {
-  background: rgba(52, 152, 219, 0.15);
-  color: #3498db;
-}
-
-.autostatus-icon-btn-danger:hover {
-  background: rgba(231, 76, 60, 0.15);
-  color: #e74c3c;
-}
-
-.autostatus-settings-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 15px;
+  justify-content: flex-end;
 }
 
 .autostatus-override-label {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   cursor: pointer;
 }
 
@@ -811,41 +357,27 @@ const {
   margin: 0;
 }
 
-.autostatus-info-box {
-  margin-top: 16px;
-  padding: 14px 16px;
-  background: #f8f9fa;
-  border-radius: 10px;
-  border: 1px solid #ecf0f1;
+.autostatus-badge-toggle {
+  cursor: pointer;
+  border: none;
+  font-weight: 700;
+  transition: filter var(--transition-fast), transform 0.1s ease;
 }
 
-.autostatus-osc-params {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 8px 0;
+.autostatus-badge-toggle:hover:not(:disabled) {
+  filter: brightness(1.2);
 }
 
-.autostatus-osc-param {
-  padding: 6px 0;
+.autostatus-badge-toggle:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
-.autostatus-osc-param code {
-  display: inline-block;
-  margin-bottom: 6px;
-  padding: 4px 8px;
-  border-radius: 4px;
-  background: #f8f9fa;
+.autostatus-badge-toggle:disabled {
+  cursor: progress;
+  opacity: 0.6;
 }
-
 
 @media (max-width: 900px) {
-  .autostatus-banner,
-  .autostatus-section-header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
   .autostatus-preset-header {
     align-items: flex-start;
     flex-direction: column;
@@ -854,92 +386,5 @@ const {
   .autostatus-preset-actions {
     align-self: flex-end;
   }
-
-  .autostatus-schedule-row {
-    flex-wrap: wrap;
-  }
 }
-
-:global(body.dark-theme) .autostatus-banner {
-  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
-}
-
-:global(body.dark-theme) .autostatus-section-header h3,
-:global(body.dark-theme) .autostatus-preset-name-display {
-  color: #ecf0f1;
-}
-
-:global(body.dark-theme) .autostatus-section-hint,
-:global(body.dark-theme) .autostatus-field label,
-:global(body.dark-theme) .autostatus-field small,
-:global(body.dark-theme) .autostatus-schedule-days,
-:global(body.dark-theme) .autostatus-schedule-fallback label,
-:global(body.dark-theme) .autostatus-presets-empty {
-  color: #95a5a6;
-}
-
-:global(.autostatus-schedule-time) {
-  color: var(--text-primary);
-}
-
-:global(.autostatus-schedule-preset) {
-  color: var(--text-primary);
-}
-
-:global(.autostatus-schedule-empty) {
-  background: var(--surface-1);
-  border-color: var(--border-default);
-  color: var(--text-muted);
-}
-
-:global(body.dark-theme) .autostatus-preset-card,
-:global(body.dark-theme) .autostatus-info-box,
-:global(body.dark-theme) .autostatus-day-btn,
-:global(body.dark-theme) .autostatus-osc-param code {
-  background: #2b2b2b;
-  border-color: #454545;
-  color: #ecf0f1;
-}
-
-:global(.autostatus-schedule-row) {
-  background: var(--surface-2);
-  border-color: var(--border-default);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
-}
-
-:global(body.dark-theme) .autostatus-preset-card:hover {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-}
-
-:global(.autostatus-preset-header) {
-  border-bottom-color: var(--border-default);
-}
-
-:global(body.dark-theme) .autostatus-field input,
-:global(body.dark-theme) .autostatus-field select,
-:global(body.dark-theme) .autostatus-schedule-fallback select,
-:global(body.dark-theme) .autostatus-schedule-edit-row input {
-  background: #1e1e1e;
-  border-color: #454545;
-  color: #ecf0f1;
-}
-
-:global(body.dark-theme) .autostatus-presets-empty,
-:global(body.dark-theme) .autostatus-preset-add-card {
-  border-color: #555;
-  color: #999;
-}
-
-:global(.autostatus-preset-add-card:hover) {
-  border-color: var(--accent-secondary);
-  color: var(--accent-secondary);
-  background: var(--accent-soft-strong);
-}
-
-:global(.autostatus-icon-btn) {
-  background: var(--surface-wash);
-  color: var(--text-secondary);
-}
-
 </style>
