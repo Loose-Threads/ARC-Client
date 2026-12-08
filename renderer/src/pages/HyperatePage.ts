@@ -148,13 +148,15 @@ export function createHyperatePageState() {
   function formatLastUpdate(tracker: HyperateTracker) {
     return tracker.lastUpdate ? new Date(tracker.lastUpdate).toLocaleTimeString() : 'Never'
   }
-  // Label for the chart's data source, shown next to the range controls so it
-  // is obvious which tracker the graph belongs to.
+  // Label for the chart's data source. The select already shows the tracker
+  // name, so the hint reports how many samples were actually recorded for the
+  // current range — that is what confirms the graph is showing this tracker's
+  // data rather than a stale selection.
   const chartTrackerLabel = computed(() => {
-    const id = selectedChartTrackerId.value
-    if (!id) return 'No tracker selected'
-    const found = trackers.value.find((t) => t.deviceId === id)
-    return found ? (found.name || found.deviceId) : id
+    if (!selectedChartTrackerId.value) return 'No tracker selected'
+    const count = stats.value.count
+    if (count === 0) return 'No recorded data in this range'
+    return `${count.toLocaleString()} recorded sample${count === 1 ? '' : 's'} in range`
   })
   return {
     // useHyperate state
