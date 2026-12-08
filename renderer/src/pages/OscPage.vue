@@ -121,6 +121,32 @@ const {
           </small>
         </div>
       </div>
+      <div class="osc-settings-group">
+        <h4 class="osc-settings-heading">VRChat Instance</h4>
+        <p class="osc-settings-copy">
+          When more than one VRChat runs on your network, pick the one ARC should listen to.
+          Packets from any other machine are ignored.
+        </p>
+        <div class="form-group">
+          <button class="btn" type="button" @click="refreshDiscoveredVrchat">Refresh discovered VRChat</button>
+        </div>
+        <div v-if="discoveredVrchat.length === 0">
+          <p class="osc-empty-state">No VRChat instances discovered yet</p>
+        </div>
+        <div v-else class="form-group">
+          <label for="vrchat-instance-select">Selected VRChat</label>
+          <select
+            id="vrchat-instance-select"
+            :value="selectedVrchatIp ?? ''"
+            @change="selectVrchat(($event.target as HTMLSelectElement).value || null)"
+          >
+            <option value="">Automatic (no lock)</option>
+            <option v-for="instance in discoveredVrchat" :key="instance.name" :value="instance.ip">
+              {{ instance.name }} — {{ instance.ip }}{{ instance.local ? ' (this PC)' : ' (remote)' }}
+            </option>
+          </select>
+        </div>
+      </div>
       <button class="btn btn-primary" type="button" @click="updateOscPorts">Update OSC Configuration</button>
     </div>
 
