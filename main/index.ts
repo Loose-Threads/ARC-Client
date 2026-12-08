@@ -377,14 +377,22 @@ function initWebSocket() {
       // Forward received OSC data to VRChat via normal OSC
       if (oscService && oscService.getStatus().isListening) {
         try {
-          // Determine the type based on the value
-          let type = 'f' // default to float
-          if (typeof data.value === 'boolean') {
-            type = 'bool'
-          } else if (typeof data.value === 'string') {
-            type = 's'
-          } else if (Number.isInteger(data.value)) {
-            type = 'i'
+          // Prefer the OSC type carried by the server so wire types survive the
+          // round trip (a whole-number float must stay a float, not become an
+          // int). Fall back to value-based guessing only for older servers that
+          // omit the type.
+          let type: string
+          if (typeof data.type === 'string' && data.type.length > 0) {
+            type = data.type
+          } else {
+            type = 'f' // default to float
+            if (typeof data.value === 'boolean') {
+              type = 'bool'
+            } else if (typeof data.value === 'string') {
+              type = 's'
+            } else if (Number.isInteger(data.value)) {
+              type = 'i'
+            }
           }
           oscService.sendMessage(data.address, data.value, type)
         } catch (error: any) {
