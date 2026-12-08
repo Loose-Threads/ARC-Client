@@ -883,6 +883,7 @@ class OSCQueryService extends EventEmitter {
                 } else {
                     debug.trace(`[OSCQuery] VRChat service alive but couldn't get OSC port`)
                     // OSCQuery service exists but couldn't get OSC port
+                    this._currentVRChatServiceName = serviceName
                     this._updateVRChatAddresses(oscQueryAddress, null)
                 }
             } else {
@@ -903,25 +904,30 @@ class OSCQueryService extends EventEmitter {
 
     /**
      * Handle a removed OSCQuery service
-     * Uses same IP resolution logic as discovery for consistency
+     * Match by mDNS instance name first (how VRChat/MeaMod identify services);
+     * fall back to the resolved address when the name is unavailable.
      * @private
      */
     _handleServiceRemoved(service: MdnsService): void {
         if (!service.name || !service.name.startsWith('VRChat-Client-')) {
             return
         }
-        const host = this._resolveServiceHost(service)
-        if (!host) {
-            debug.trace(`[OSCQuery] VRChat service removed: ${service.name} (no resolvable host)`)
-            return
+        // A goodbye often omits A records, so rebuilding host:port can fail or
+        // mismatch. The instance name is stable, so prefer it for the match.
+        const nameMatch = this._currentVRChatServiceName !== null
+            && this._currentVRChatServiceName === service.name
+        let addressMatch = false
+        if (!nameMatch) {
+            const host = this._resolveServiceHost(service)
+            if (host && service.port) {
+                addressMatch = this._currentVRChatOscQueryAddress === `${host}:${service.port}`
+            }
         }
-        const port = service.port
-        const oscQueryAddress = `${host}:${port}`
-        debug.trace(`[OSCQuery] VRChat service removed: ${service.name} at ${oscQueryAddress}`)
+        debug.trace(`[OSCQuery] VRChat service removed: ${service.name} (nameMatch=${nameMatch}, addressMatch=${addressMatch})`)
         // Only clear if this was our current connection. The generation bump
         // lives here so an unrelated removal cannot abort in-flight discovery
         // of a different (e.g. restarted) VRChat endpoint.
-        if (this._currentVRChatOscQueryAddress === oscQueryAddress) {
+        if (nameMatch || addressMatch) {
             this._discoveryGeneration++
             this._updateVRChatAddresses(null, null)
             this._currentVRChatServiceName = null
