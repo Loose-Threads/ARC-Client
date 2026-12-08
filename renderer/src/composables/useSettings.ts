@@ -74,20 +74,37 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 async function persistAppearance(a: AppearanceSettings) {
+    let persisted = false
     try {
         const api = useElectronAPI()
         const settings = await api.getAppSettings()
         settings.appearance = a
         await api.setAppSettings(settings)
+        persisted = true
     } catch (e) {
         debugLog(`Failed to persist appearance settings: ${String(e)}`)
     }
+    // localStorage is the fallback for when the IPC round-trip fails; it is
+    // read back on boot only if the main process has nothing saved.
     try {
         if (typeof localStorage !== 'undefined') {
             localStorage.setItem('arc.appearance', JSON.stringify(a))
         }
     } catch {
         // ignore (storage may be unavailable)
+    }
+    return persisted
+}
+
+function readLocalAppearance(): Partial<AppearanceSettings> | undefined {
+    try {
+        if (typeof localStorage === 'undefined') return undefined
+        const raw = localStorage.getItem('arc.appearance')
+        if (!raw) return undefined
+        const parsed = JSON.parse(raw)
+        return parsed && typeof parsed === 'object' ? parsed as Partial<AppearanceSettings> : undefined
+    } catch {
+        return undefined
     }
 }
 
@@ -150,7 +167,7 @@ export function useSettings() {
         const settings = await api.getAppSettings()
         snowEnabled.value = settings?.snowEnabled !== false
         logLevel.value = settings?.logLevel ?? 'info'
-        const savedAppearance = (settings as any)?.appearance as Partial<AppearanceSettings> | undefined
+        const savedAppearance = ((settings as any)?.appearance ?? readLocalAppearance()) as Partial<AppearanceSettings> | undefined
         if (savedAppearance) {
             appearance.value = { ...DEFAULT_APPEARANCE, ...savedAppearance }
             applyAppearance(appearance.value)
