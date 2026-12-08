@@ -55,8 +55,27 @@ export function createHyperatePageState() {
   const editingTrackerId = ref<string | null>(null)
   const editName = ref('')
   const primaryTracker = computed(() => trackers.value.find((tracker) => tracker.isPrimary) ?? null)
-  watch(primaryTracker, (pt) => {
-    if (pt) trackerId.value = pt.deviceId
+  // Chart tracker selection. `trackerId` lives in useHeartRateChart and is the
+  // tracker whose history is plotted; it defaults to the primary but the user
+  // can point it at any saved tracker. Watching the joined ID list rather than
+  // the tracker objects keeps this off the per-heartbeat update path.
+  const selectedChartTrackerId = ref<string>('')
+  const trackerIdKey = computed(() => trackers.value.map((t) => `${t.deviceId}:${t.isPrimary ? 1 : 0}`).join('|'))
+  watch(trackerIdKey, () => {
+    const list = trackers.value
+    if (list.length === 0) {
+      selectedChartTrackerId.value = ''
+      trackerId.value = ''
+      return
+    }
+    if (selectedChartTrackerId.value && list.some((t) => t.deviceId === selectedChartTrackerId.value)) {
+      return
+    }
+    const primary = list.find((t) => t.isPrimary)
+    selectedChartTrackerId.value = primary?.deviceId ?? list[0].deviceId
+  }, { immediate: true })
+  watch(selectedChartTrackerId, (id) => {
+    if (id && trackerId.value !== id) trackerId.value = id
   }, { immediate: true })
   const statusClass = computed(() => {
     const currentStatus = status.value
@@ -129,6 +148,14 @@ export function createHyperatePageState() {
   function formatLastUpdate(tracker: HyperateTracker) {
     return tracker.lastUpdate ? new Date(tracker.lastUpdate).toLocaleTimeString() : 'Never'
   }
+  // Label for the chart's data source, shown next to the range controls so it
+  // is obvious which tracker the graph belongs to.
+  const chartTrackerLabel = computed(() => {
+    const id = selectedChartTrackerId.value
+    if (!id) return 'No tracker selected'
+    const found = trackers.value.find((t) => t.deviceId === id)
+    return found ? (found.name || found.deviceId) : id
+  })
   return {
     // useHyperate state
     status,
@@ -174,6 +201,8 @@ export function createHyperatePageState() {
     // computed
     primaryTracker,
     trackerId,
+    selectedChartTrackerId,
+    chartTrackerLabel,
     statusClass,
     statusText,
     toggleButtonLabel,
