@@ -72,7 +72,7 @@ class HyperateAddon {
   private hrCleanupTimer: ReturnType<typeof setInterval> | null
   private hrWriteBuffer: Array<{ trackerId: string; heartRate: number; recordedAt: number }>
   private hrFlushStmt: Database.Statement | null
-  private lastCaptureTime: number
+  private lastCaptureTime: Map<string, number>
   private captureRateMs: number
   private static readonly HR_FLUSH_MS = 2000
   private static readonly HR_CLEANUP_MS = 24 * 60 * 60 * 1000
@@ -83,6 +83,8 @@ class HyperateAddon {
     30: 30 * 24 * 60 * 60 * 1000,
     [-1]: -1
   }
+  private static readonly DEFAULT_RETENTION_DAYS = -1
+  private static readonly DEFAULT_CAPTURE_RATE_MS = 2000
   constructor() {
     this.enabled = false
     this.connections = new Map()
@@ -105,7 +107,7 @@ class HyperateAddon {
     this.hrCleanupTimer = null
     this.hrWriteBuffer = []
     this.hrFlushStmt = null
-    this.lastCaptureTime = 0
+    this.lastCaptureTime = new Map()
     this.captureRateMs = this.loadCaptureRate()
     debug.info('HypeRate addon initialized')
   }
@@ -581,6 +583,7 @@ class HyperateAddon {
     }
     // Drop from runtime trackers map so the UI doesn't show it as active.
     this.trackers.delete(deviceId)
+    this.lastCaptureTime.delete(deviceId)
     // Remove from saved trackers list (preserves order of remaining entries).
     if (existsInSaved) {
       this.config.trackers = savedTrackers.filter(id => id !== deviceId)
@@ -660,7 +663,14 @@ class HyperateAddon {
   }
   private bufferHrReading(trackerId: string, heartRate: number): void {
     if (heartRate <= 0) return
-    this.hrWriteBuffer.push({ trackerId, heartRate, recordedAt: Date.now() })
+    const now = Date.now()
+    // Throttle per tracker to the configured capture rate. The upstream push
+    // cadence and the capture cadence are both ~2s and jitter independently,
+    // so a 10% tolerance keeps a 2s capture from dropping every other sample.
+    const last = this.lastCaptureTime.get(trackerId) ?? 0
+    if (now - last < this.captureRateMs * 0.9) return
+    this.lastCaptureTime.set(trackerId, now)
+    this.hrWriteBuffer.push({ trackerId, heartRate, recordedAt: now })
   }
   private flushHrBuffer(): void {
     if (!this.hrFlushStmt || this.hrWriteBuffer.length === 0) return
@@ -690,7 +700,7 @@ class HyperateAddon {
     if (this.hrCleanupTimer) { clearInterval(this.hrCleanupTimer); this.hrCleanupTimer = null }
   }
   private runHrCleanup(retentionDays: number): void {
-    const retentionMs = HyperateAddon.HR_RETENTION_MAP[retentionDays in HyperateAddon.HR_RETENTION_MAP ? retentionDays : 7]
+    const retentionMs = HyperateAddon.HR_RETENTION_MAP[retentionDays in HyperateAddon.HR_RETENTION_MAP ? retentionDays : HyperateAddon.DEFAULT_RETENTION_DAYS]
     if (retentionMs === -1) return
     try {
       const db = getDb()
@@ -762,12 +772,13 @@ class HyperateAddon {
   }
   getHistoryRetention(): number {
     const cfg = configManager.getHyperateConfig()
-    return (cfg as any).retentionDays ?? 7
+    const val = (cfg as any).retentionDays
+    return typeof val === 'number' ? val : HyperateAddon.DEFAULT_RETENTION_DAYS
   }
   private loadCaptureRate(): number {
     const cfg = configManager.getHyperateConfig()
     const val = (cfg as any).captureRateMs
-    return typeof val === 'number' && val >= 500 ? val : 2000
+    return typeof val === 'number' && val >= 500 ? val : HyperateAddon.DEFAULT_CAPTURE_RATE_MS
   }
   getCaptureRate(): number {
     return this.captureRateMs
