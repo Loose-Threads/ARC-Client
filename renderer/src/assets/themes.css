@@ -1001,10 +1001,12 @@
 :root[data-theme="original"] .tab.active {
     background: var(--accent);
 }
-:root[data-theme="original"] .tree-toggle {
+/* Nested toggles only — the top-level Modules toggle is a .btn nav bubble and
+   takes its fill from .btn-primary. */
+:root[data-theme="original"] .tree-toggle:not(.btn) {
     background-color: var(--surface-secondary-strong);
 }
-:root[data-theme="original"] .tree-toggle:hover {
+:root[data-theme="original"] .tree-toggle:not(.btn):hover {
     background-color: var(--accent);
 }
 :root[data-theme="original"] .tree-child {

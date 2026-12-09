@@ -150,6 +150,8 @@
                   <th>Type</th>
                   <th>Value</th>
                   <th>Reverse value</th>
+                  <th>Mode</th>
+                  <th>Time</th>
                 </tr>
               </thead>
               <tbody>
@@ -187,6 +189,28 @@
                       <option value="false">False</option>
                     </select>
                     <input v-else type="text" v-model="param.reverseValue" placeholder="(optional)" @input="fireInput(command.id)" />
+                  </td>
+                  <td>
+                    <select
+                      v-if="param.type === 'f' || param.type === 'i'"
+                      :value="param.mode ?? 'normal'"
+                      @change="setParamMode(command.id, paramIndex, ($event.target as HTMLSelectElement).value as 'normal' | 'gradual')"
+                      title="Normal sends the value in one step. Gradual eases from the opposite value to this one over the time set."
+                    >
+                      <option value="normal">Normal</option>
+                      <option value="gradual">Gradual</option>
+                    </select>
+                    <span v-else class="whisper-mode-na" title="Only float and int parameters can ramp">—</span>
+                  </td>
+                  <td>
+                    <select
+                      v-if="(param.type === 'f' || param.type === 'i') && param.mode === 'gradual'"
+                      :value="String(clampGradualDuration(param.durationMs))"
+                      @change="setParamDuration(command.id, paramIndex, Number(($event.target as HTMLSelectElement).value))"
+                    >
+                      <option v-for="ms in GRADUAL_DURATION_OPTIONS" :key="ms" :value="String(ms)">{{ formatDuration(ms) }}</option>
+                    </select>
+                    <span v-else class="whisper-mode-na">—</span>
                   </td>
                 </tr>
               </tbody>
@@ -315,10 +339,15 @@ const {
   firedRecently,
   timeLabel,
   reverseBoolDisplay,
+  GRADUAL_DURATION_OPTIONS,
+  clampGradualDuration,
+  formatDuration,
   addCommand,
   removeCommand,
   addParam,
   setReverseBool,
+  setParamMode,
+  setParamDuration,
   onBoolValueChange,
   onParamTypeChange,
   discardDirty,
@@ -540,10 +569,15 @@ const {
   min-width: 70px;
 }
 .whisper-transcript-text {
-  flex: 1;
+  /* Not flex:1 — growing the text pushes the matched-command badge to the far
+     right edge, which read as if the success text belonged to the wrong entry.
+     Let it size to content so the badge sits immediately after the words. */
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--text-primary);
 }
 .whisper-transcript-cmd {
+  flex: 0 0 auto;
   color: var(--color-success);
   font-size: var(--font-size-sm);
   font-weight: 600;
@@ -792,6 +826,13 @@ const {
   width: 100%;
   font-size: var(--font-size-sm);
   padding: var(--space-2);
+}
+/* Placeholder for a cell that does not apply to this parameter type. */
+.whisper-mode-na {
+  display: block;
+  padding: var(--space-2);
+  color: var(--text-tertiary);
+  text-align: center;
 }
 .whisper-add-param-row {
   margin-top: var(--space-2);

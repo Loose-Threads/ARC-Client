@@ -1,6 +1,6 @@
 {
   "name": "arc-osc-client",
-  "version": "0.95.3",
+  "version": "0.95.4",
   "author": "ComfyChloe",
   "description": "Standalone OSC Client for ARC-OSC",
   "main": "./out/main/index.js",
@@ -36,6 +36,7 @@
     "test:crashreport": "node --test tests/test-crash-report.cjs",
     "test:appearance": "node --test tests/test-appearance-persistence.cjs",
     "test:heartrate": "node --test tests/test-heartrate-window.cjs",
+    "test:whisper": "node --test tests/test-whisper-stop.cjs",
     "pack": "electron-builder --dir",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
