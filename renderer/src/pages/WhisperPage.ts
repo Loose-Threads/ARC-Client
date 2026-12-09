@@ -6,7 +6,7 @@
 // Call createWhisperPageState() once from <script setup>.
 // ====
 import { computed, onMounted, ref, watch } from 'vue'
-import { useWhisper, type WhisperCommand, type WhisperCommandParam, type WhisperPreflightResult } from '../composables/useWhisper'
+import { useWhisper, clampGradualDuration, GRADUAL_DEFAULT_MS, type WhisperCommand, type WhisperCommandParam, type WhisperPreflightResult } from '../composables/useWhisper'
 import { useElectronAPI } from '../composables/useElectronAPI'
 
 export function createWhisperPageState() {
@@ -214,6 +214,34 @@ export function createWhisperPageState() {
     if (param.reverseValue === undefined || param.reverseValue === null) return ''
     return param.reverseValue ? 'true' : 'false'
   }
+  // Gradual ramps: the durations the UI offers. 15s is the documented ceiling
+  // and clampGradualDuration enforces it, so the list cannot drift past it.
+  const GRADUAL_DURATION_OPTIONS = [500, 1000, 2000, 3000, 4000, 5000, 8000, 10000, 15000]
+  function formatDuration(ms: number): string {
+    if (ms % 1000 === 0) return `${ms / 1000}s`
+    return `${(ms / 1000).toFixed(1)}s`
+  }
+  function setParamMode(commandId: string, paramIndex: number, mode: 'normal' | 'gradual') {
+    const command = commands.value.find(c => c.id === commandId)
+    if (!command) return
+    const param = command.parameters[paramIndex]
+    if (!param) return
+    param.mode = mode
+    // Seed a duration the first time gradual is picked so the Time dropdown
+    // is never blank.
+    if (mode === 'gradual' && param.durationMs === undefined) {
+      param.durationMs = GRADUAL_DEFAULT_MS
+    }
+    fireInput(commandId)
+  }
+  function setParamDuration(commandId: string, paramIndex: number, ms: number) {
+    const command = commands.value.find(c => c.id === commandId)
+    if (!command) return
+    const param = command.parameters[paramIndex]
+    if (!param) return
+    param.durationMs = clampGradualDuration(ms)
+    fireInput(commandId)
+  }
   async function discardDirty() {
     showDiscardConfirm.value = false
     await discardAllDirty()
@@ -339,6 +367,9 @@ export function createWhisperPageState() {
     timeLabel,
     reverseBoolDisplay,
     fireInput,
+    GRADUAL_DURATION_OPTIONS,
+    clampGradualDuration,
+    formatDuration,
     // handlers
     addCommand,
     removeCommand,
@@ -346,6 +377,8 @@ export function createWhisperPageState() {
     setReverseBool,
     onBoolValueChange,
     onParamTypeChange,
+    setParamMode,
+    setParamDuration,
     discardDirty,
     saveAllDirtyBlocks,
     handleToggle,

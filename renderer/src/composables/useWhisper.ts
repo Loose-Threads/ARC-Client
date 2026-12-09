@@ -7,6 +7,10 @@ export interface WhisperCommandParam {
   type: 'f' | 'i' | 'bool' | 's'
   value: string | number | boolean
   reverseValue?: string | number | boolean | null
+  // 'normal' fires in one step; 'gradual' ramps a numeric parameter over
+  // durationMs so a light or blend shape eases instead of snapping.
+  mode?: 'normal' | 'gradual'
+  durationMs?: number
 }
 
 export interface WhisperCommand {
@@ -240,8 +244,20 @@ async function refreshDevices() {
   }
 }
 
-function coerceValue(raw: string | number | boolean | null | undefined, type: WhisperCommandParam['type']): string | number | boolean | undefined {
-  if (raw === undefined || raw === null || raw === '') return undefined
+// Mirrors GRADUAL_MAX_MS in main/containers/whisper/whisper.ts. Kept as a
+// literal rather than shared because the renderer must not import main-process
+// modules (it would pull node:worker_threads into the browser bundle).
+export const GRADUAL_MAX_MS = 15_000
+export const GRADUAL_MIN_MS = 100
+export const GRADUAL_DEFAULT_MS = 2_000
+
+/** Clamp a ramp length into the range the UI offers and the addon accepts. */
+export function clampGradualDuration(raw: number | undefined): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return GRADUAL_DEFAULT_MS
+  return Math.min(GRADUAL_MAX_MS, Math.max(GRADUAL_MIN_MS, Math.round(raw)))
+}
+
+function coerceValue(raw: string | number | boolean | null | undefined, type: WhisperCommandParam['type']): string | number | boolean | undefined {  if (raw === undefined || raw === null || raw === '') return undefined
   if (type === 'f') {
     const parsed = parseFloat(String(raw))
     return Number.isNaN(parsed) ? undefined : parsed
@@ -272,8 +288,7 @@ async function persistAll(): Promise<void> {
   lastSavedAt.value = Date.now()
 }
 
-export function normalizeCommand(command: WhisperCommand): WhisperCommand {
-  return {
+export function normalizeCommand(command: WhisperCommand): WhisperCommand {  return {
     id: command.id,
     name: command.name.trim(),
     phrase: command.phrase.trim(),
@@ -288,7 +303,12 @@ export function normalizeCommand(command: WhisperCommand): WhisperCommand {
         value: coerceValue(param.value, param.type) ?? (param.type === 'bool' ? false : param.type === 's' ? '' : 0),
         reverseValue: param.type === 'bool'
           ? (param.reverseValue === undefined || param.reverseValue === null || param.reverseValue === '' ? null : coerceValue(param.reverseValue, param.type))
-          : coerceValue(param.reverseValue, param.type)
+          : coerceValue(param.reverseValue, param.type),
+        // Gradual is numeric-only. Bool and string parameters are discrete, so
+        // storing 'gradual' on them would be a setting that silently does
+        // nothing — normalise them back to 'normal'.
+        mode: param.mode === 'gradual' && (param.type === 'f' || param.type === 'i') ? 'gradual' : 'normal',
+        durationMs: clampGradualDuration(param.durationMs)
       }))
   }
 }

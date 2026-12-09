@@ -56,6 +56,12 @@ export interface WhisperCommandParam {
   type: 'f' | 'i' | 'bool' | 's'
   value: string | number | boolean
   reverseValue?: string | number | boolean | null
+  // 'normal' sends the value in one step. 'gradual' ramps a numeric parameter
+  // from the opposite value to the target over `durationMs`, so a light or
+  // blend shape eases instead of snapping.
+  mode?: 'normal' | 'gradual'
+  // Ramp length for 'gradual'. Clamped to GRADUAL_MAX_MS when fired.
+  durationMs?: number
 }
 
 export interface WhisperCommand {
