@@ -523,6 +523,11 @@ function handleDirectOscMessage(oscMsg: any, packetInfo?: { address?: string }):
     ? firstArg.type
     : 'f'
   const oscData = { address: oscMsg.address, value, type, timestamp: Date.now() }
+  // Local-only addresses (OSC Leash and friends) are received by the client
+  // but never forwarded. The OSCQuery path already honours this; Forced OSC
+  // Mode did not, so a leash address that only ever appears in Forced Mode
+  // was still streamed to the server and counted against the user's rate.
+  const isLocalOnly = oscQueryService ? oscQueryService.isLocalOnly(oscData.address) : false
   if (autoStatusContainer) {
     if (oscData.address === '/avatar/change') {
       autoStatusContainer.recordAvatarChange()
@@ -535,14 +540,19 @@ function handleDirectOscMessage(oscMsg: any, packetInfo?: { address?: string }):
       : null
     sendToRenderer('vrchat-avatar-change', { id: localAvatarId })
   }
-  sendToRenderer('osc-received', {
-    address: oscData.address,
-    value: oscData.value,
-    type: oscData.type,
-    connectionId: null
-  })
+  if (!isLocalOnly) {
+    sendToRenderer('osc-received', {
+      address: oscData.address,
+      value: oscData.value,
+      type: oscData.type,
+      connectionId: null
+    })
+  }
   const wsForwardingEnabled = serverConfig.appSettings?.enableWebSocketForwarding || false
   if (!wsForwardingEnabled || !wsManager || !wsManager.isConnected) {
+    return
+  }
+  if (isLocalOnly) {
     return
   }
   try {
