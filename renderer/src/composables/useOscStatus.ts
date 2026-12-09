@@ -31,6 +31,7 @@ const targetPort = ref(9000)
 const targetAddress = ref('127.0.0.1')
 const oscQueryBindAddress = ref('0.0.0.0')
 const forcedOscMode = ref(false)
+const forcedOscModeError = ref('')
 const discoveredVrchat = ref<{ name: string; ip: string; oscPort: number | null; local: boolean }[]>([])
 const selectedVrchatIp = ref<string | null>(null)
 const additionalConnections = ref<OscConnection[]>([])
@@ -120,10 +121,15 @@ export function useOscStatus() {
     const result = await api.setForcedOscMode(enabled)
     if (result?.success) {
       forcedOscMode.value = !!result.enabled
+      forcedOscModeError.value = ''
       debugLog(`Forced OSC Mode ${forcedOscMode.value ? 'enabled' : 'disabled'}`)
     } else {
       forcedOscMode.value = !enabled
-      debugLog(result?.error || 'Failed to change Forced OSC Mode', 'error')
+      // The refusal reason (usually "another app holds the receive port") is
+      // the whole point of refusing, so it must be visible on the page rather
+      // than only in the debug log.
+      forcedOscModeError.value = result?.error || 'Failed to change Forced OSC Mode'
+      debugLog(forcedOscModeError.value, 'error')
     }
     return result
   }
@@ -279,6 +285,10 @@ export function useOscStatus() {
       await loadConfig()
       await loadUnsubscriptions()
       await loadBlockedParams()
+      // Populate the VRChat instance picker on first paint. Without this the
+      // list stayed empty until the user pressed Refresh, so the picker looked
+      // broken even when instances had already been discovered.
+      await refreshDiscoveredVrchat()
       const status = await api.getOscStatus()
       applyOscStatus(status)
       unsubscribers = [
@@ -304,7 +314,14 @@ export function useOscStatus() {
         }),
         api.onParameterBlocklistUpdated(() => loadBlockedParams()),
         api.onParametersSuppressed(() => loadBlockedParams()),
-        api.onParametersUnsuppressed(() => loadBlockedParams())
+        api.onParametersUnsuppressed(() => loadBlockedParams()),
+        // A VRChat instance appearing or changing its address should refresh
+        // the picker without the user pressing Refresh. The main process
+        // already emits this on discovery; nothing listened to it, so the
+        // list only ever reflected whatever was found before the page opened.
+        api.onVRChatConnectionStatus(() => {
+          void refreshDiscoveredVrchat()
+        })
       ]
       oscStatusInitialized = true
     })()
@@ -336,6 +353,7 @@ export function useOscStatus() {
     targetAddress,
     oscQueryBindAddress,
     forcedOscMode,
+    forcedOscModeError,
     discoveredVrchat,
     selectedVrchatIp,
     additionalConnections,
@@ -360,6 +378,9 @@ export function useOscStatus() {
     loadBlockedParams,
     requestUnsuppress,
     clearAllSuppressions,
+    // Exposed so the page state can be driven directly in tests. The
+    // component calls it through onMounted.
+    initialize,
     MAX_ADDITIONAL_CONNECTIONS
   }
 }

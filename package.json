@@ -1,6 +1,6 @@
 {
   "name": "arc-osc-client",
-  "version": "0.95.4",
+  "version": "0.95.5",
   "author": "ComfyChloe",
   "description": "Standalone OSC Client for ARC-OSC",
   "main": "./out/main/index.js",
@@ -33,6 +33,8 @@
     "release": "node scripts/publish-release.mjs",
     "release:beta": "node scripts/publish-release.mjs --beta",
     "test:oscquery": "node --test tests/test-oscquery.cjs",
+    "test:renderer": "node --test tests/test-renderer-templates.cjs",
+    "test:oscpage": "node --test tests/test-osc-page.cjs",
     "test:crashreport": "node --test tests/test-crash-report.cjs",
     "test:appearance": "node --test tests/test-appearance-persistence.cjs",
     "test:heartrate": "node --test tests/test-heartrate-window.cjs",
