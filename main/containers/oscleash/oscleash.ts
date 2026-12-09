@@ -606,8 +606,25 @@ class OSCLeashAddon {
     return this.enabled
   }
 
+  /**
+   * Addresses that must never reach the server.
+   *
+   * Enumerating only the configured leash names was not enough: VRChat
+   * avatars carry physbone ("leash") parameters whose names are not in the
+   * config, and every one of them streams a high-rate float. A leash address
+   * that is not local-only is forwarded to the server, counted by the rate
+   * monitor, and eventually suppressed — which is what made the client's own
+   * leash inputs get flagged as spam.
+   *
+   * The wildcard covers every `Leash_*` address regardless of its name, and
+   * the explicit list still covers the configured names and the directional
+   * parameters in case a user renamed them.
+   */
   _buildLocalOnlyAddresses(): string[] {
     const addresses: string[] = []
+    // Catch-all for any physbone parameter, whatever the avatar calls it.
+    addresses.push('/avatar/parameters/Leash_*')
+    // The configured names, in case they do not use the Leash_ prefix.
     for (const leashName of this.settings.Leashes) {
       addresses.push(`/avatar/parameters/${leashName}_Stretch`)
       addresses.push(`/avatar/parameters/${leashName}_IsGrabbed`)
