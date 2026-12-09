@@ -22,8 +22,10 @@ const {
   customToInput,
   loading,
   retentionDays,
+  timeRange,
   setRange,
   goLive,
+  pause,
   setStep,
   activateCustomRange,
   applyCustomRange,
@@ -116,7 +118,7 @@ const {
       <div class="chart-controls">
         <div class="hr-range-group">
           <button v-for="preset in ['60s','5m','15m','1h','6h','24h','7d','30d']" :key="preset"
-            class="hr-range-btn" :class="{ active: selectedRange === preset && isLive === false && !isCustomRange }"
+            class="hr-range-btn" :class="{ active: selectedRange === preset && !isCustomRange }"
             @click="setRange(preset)">{{ preset }}</button>
           <button class="hr-range-btn" :class="{ active: isCustomRange }" @click="activateCustomRange">Custom</button>
         </div>
@@ -134,7 +136,7 @@ const {
             class="hr-range-btn" :class="{ active: selectedStep === step }"
             @click="setStep(step)">{{ step }}</button>
         </div>
-        <button class="btn btn-small hr-live-btn" :class="isLive ? 'hr-live-btn-active' : 'hr-live-btn-idle'" @click="isLive ? null : goLive()">
+        <button class="btn btn-small hr-live-btn" :class="isLive ? 'hr-live-btn-active' : 'hr-live-btn-idle'" @click="isLive ? pause() : goLive()">
           <span class="hr-live-dot" :class="{ 'hr-live-dot-active': isLive }"></span>
           {{ isLive ? 'Live' : 'Paused' }}
         </button>
@@ -167,6 +169,8 @@ const {
           :min-bpm="stats.min"
           :max-bpm="stats.max"
           :avg-bpm="stats.avg"
+          :range-from="timeRange.fromMs"
+          :range-to="timeRange.toMs"
           @pan="onPanOffset"
           @zoom="onZoom"
         />
@@ -499,7 +503,7 @@ const {
 }
 
 #device-id-input {
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
 }
 
 .hyperate-tracker-actions {

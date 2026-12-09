@@ -1,4 +1,4 @@
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, onScopeDispose, watch } from 'vue'
 import { useElectronAPI } from './useElectronAPI'
 export interface HRDataPoint {
   time: number
@@ -41,6 +41,7 @@ const AUTO_TARGET_POINTS = 500
 const MAX_QUERY_POINTS = 2000
 const MIN_RANGE_MS = 5_000
 const MAX_RANGE_MS = 30 * 24 * 60 * 60 * 1000
+const DEFAULT_PRESET = '60s'
 export function useHeartRateChart() {
   const api = useElectronAPI()
   const chartData = ref<HRDataPoint[]>([])
@@ -60,33 +61,43 @@ export function useHeartRateChart() {
   let pollTimer: ReturnType<typeof setInterval> | null = null
   let fetchDebounceTimer: ReturnType<typeof setTimeout> | null = null
   let fetchSeq = 0
+  // Date.now() is not a reactive dependency, so a computed that read it
+  // directly would freeze the rolling window at the instant it was first
+  // evaluated — every poll would then re-query that same stale slice and the
+  // chart would never advance. nowMs is bumped before each read instead.
+  const nowMs = ref(Date.now())
   const timeRange = computed<TimeRange>(() => {
     if (customFrom.value !== null && customTo.value !== null) {
       return { fromMs: customFrom.value, toMs: customTo.value }
     }
-    const preset = RANGE_PRESETS[selectedRange.value] || RANGE_PRESETS['60s']
-    const now = Date.now()
+    const preset = RANGE_PRESETS[selectedRange.value] || RANGE_PRESETS[DEFAULT_PRESET]
+    const now = nowMs.value
     return { fromMs: now - preset.fromMs, toMs: preset.toMs === 0 ? now : now + preset.toMs }
   })
-  function computeMaxPoints(): number | undefined {
+  /** Re-read the window against the current clock, advancing a live range.
+   *  While paused the clock is left where it stopped, so a preset window
+   *  freezes instead of quietly sliding on. */
+  function currentRange(): TimeRange {
+    if (isLive.value) nowMs.value = Date.now()
+    return timeRange.value
+  }
+  function computeMaxPoints(range: TimeRange): number | undefined {
     if (selectedStep.value === 'Auto') {
-      const range = timeRange.value
       const rangeMs = range.toMs - range.fromMs
       return Math.min(AUTO_TARGET_POINTS, Math.max(30, Math.ceil(rangeMs / 2000)))
     }
     if (selectedStep.value === 'Raw') return undefined
     const stepMs = STEP_MS[selectedStep.value]
-    const range = timeRange.value
     const rangeMs = range.toMs - range.fromMs
     return Math.min(MAX_QUERY_POINTS, Math.max(1, Math.ceil(rangeMs / stepMs)))
   }
   async function fetchDataImmediate() {
     if (!trackerId.value) return
-    const range = timeRange.value
+    const range = currentRange()
     const seq = ++fetchSeq
     loading.value = true
     try {
-      const maxPoints = computeMaxPoints()
+      const maxPoints = computeMaxPoints(range)
       const result = await api.hyperateGetHistory(trackerId.value, range.fromMs, range.toMs, maxPoints)
       if (seq !== fetchSeq) return
       chartData.value = result?.readings ?? []
@@ -161,7 +172,10 @@ export function useHeartRateChart() {
     isCustomRange.value = false
     customFrom.value = null
     customTo.value = null
-    isLive.value = false
+    // Picking a preset is a "keep watching this window" action, not a pause.
+    // The old code forced isLive = false here, which is why the Live button
+    // flipped back to Paused after every range click.
+    isLive.value = true
     fetchDataNow()
   }
   function setCustomRange(fromMs: number, toMs: number) {
@@ -171,13 +185,30 @@ export function useHeartRateChart() {
     fetchData()
   }
   function goLive() {
+    // Resume live at whatever range the user already picked. The old code
+    // hard-reset selectedRange to '60s' and selectedStep to 'Auto', so hitting
+    // Live silently threw away a 5m/15m/1h selection. Only fall back to the
+    // default when no preset is selected (e.g. after a custom range).
     isLive.value = true
     isCustomRange.value = false
-    selectedRange.value = '60s'
-    selectedStep.value = 'Auto'
     customFrom.value = null
     customTo.value = null
+    if (!RANGE_PRESETS[selectedRange.value]) selectedRange.value = DEFAULT_PRESET
     fetchDataNow()
+  }
+  /**
+   * Freeze the window where it is. Without this the only way to stop the clock
+   * was to pick a preset, which is why the button read "Live" permanently and
+   * appeared to snap the range back to 60s on the way in. The selected preset
+   * stays highlighted; only the clock stops.
+   *
+   * nowMs is deliberately not advanced here: the window freezes at the exact
+   * slice the chart is already drawn against, so the line does not jump when
+   * the user hits pause.
+   */
+  function pause() {
+    if (!isLive.value) return
+    isLive.value = false
   }
   function setStep(step: string) {
     selectedStep.value = step
@@ -185,12 +216,12 @@ export function useHeartRateChart() {
   }
   function onPanOffset(offsetMs: number) {
     if (isLive.value) return
-    const range = timeRange.value
+    const range = currentRange()
     setCustomRange(range.fromMs + offsetMs, range.toMs + offsetMs)
   }
   function onZoom(factor: number, centerTimeMs: number) {
     if (isLive.value) return
-    const range = timeRange.value
+    const range = currentRange()
     const rangeMs = range.toMs - range.fromMs
     if (rangeMs <= 0) return
     const clampedCenter = Math.max(range.fromMs, Math.min(range.toMs, centerTimeMs))
@@ -249,6 +280,10 @@ export function useHeartRateChart() {
   onUnmounted(() => {
     stopPolling()
   })
+  // onUnmounted only fires inside a component. Registering the same cleanup on
+  // the enclosing effect scope means a caller that disposes the scope (a test,
+  // or any future non-component use) cannot leave the poll timer running.
+  onScopeDispose(stopPolling)
   return {
     chartData,
     stats,
@@ -272,6 +307,7 @@ export function useHeartRateChart() {
     applyCustomRange,
     setNow,
     goLive,
+    pause,
     setStep,
     onPanOffset,
     onZoom,
