@@ -1380,7 +1380,12 @@ body {
     margin-top: var(--space-1);
 }
 
-.tree-toggle {
+/* The top-level Modules toggle carries .btn .btn-primary so it matches the nav
+   bubbles. Keep this structural rule off it: the .btn padding, radius, gradient
+   and shadow are the whole point of the match, and this rule's flat
+   background/border-radius would win the cascade and undo them. Only the nested
+   VRChat API toggle (no .btn) still uses the plain tree styling. */
+.tree-toggle:not(.btn) {
     display: flex;
     align-items: center;
     width: 100%;
@@ -1396,7 +1401,7 @@ body {
     font-family: var(--font-sans);
 }
 
-.tree-toggle:hover {
+.tree-toggle:not(.btn):hover {
     background-color: var(--accent-hover);
     transform: translateY(-1px);
     box-shadow: var(--shadow-md);
@@ -1408,6 +1413,12 @@ body {
     transform: rotate(0deg);
     transition: transform 0.3s ease;
     font-size: 12px;
+}
+
+/* .btn already spaces its children with gap, so the arrow's own margin would
+   double up on the nav bubble. */
+.tree-toggle.btn .arrow {
+    margin-right: 0;
 }
 
 .tree-toggle.expanded .arrow {

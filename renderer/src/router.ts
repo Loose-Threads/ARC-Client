@@ -102,6 +102,11 @@ const router = createRouter({
       path: '/rave-safe',
       name: 'rave-safe',
       component: () => import('./pages/RaveSafePage.vue')
+    },
+    {
+      path: '/arc-presets',
+      name: 'arc-presets',
+      component: () => import('./pages/ARCPresetsPage.vue')
     }
   ]
 })
