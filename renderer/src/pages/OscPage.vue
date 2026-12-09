@@ -8,10 +8,17 @@ const {
   targetPort,
   targetAddress,
   oscQueryBindAddress,
+  forcedOscMode,
+  forcedOscModeError,
+  discoveredVrchat,
+  selectedVrchatIp,
   additionalConnections,
   unsubscriptions,
   blockedParams,
   updateOscPorts,
+  setForcedOscMode,
+  refreshDiscoveredVrchat,
+  selectVrchat,
   addConnection,
   removeConnection,
   toggleConnection,
@@ -119,6 +126,7 @@ const {
             OSCQuery discovery and advertisement are turned off. This can conflict with other
             OSC apps that already hold the receive port; ARC will refuse to enable if the port is taken.
           </small>
+          <p v-if="forcedOscModeError" class="osc-forced-error">{{ forcedOscModeError }}</p>
         </div>
       </div>
       <div class="osc-settings-group">
@@ -405,6 +413,16 @@ const {
   color: #999;
   font-style: italic;
   padding: 40px;
+}
+
+.osc-forced-error {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: var(--hairline) solid var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: var(--font-size-sm);
 }
 
 .oscquery-status-text {

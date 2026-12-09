@@ -1,0 +1,138 @@
+// ============================================================================
+// ARC-Client renderer template binding test suite
+// ============================================================================
+//
+// Regression test for: "the OSC page doesn't display/load anything".
+//
+// The OSC page renders blank because its template references six bindings
+// that the sibling state factory returns but the <script setup> block never
+// destructures:
+//
+//   forcedOscMode, setForcedOscMode,
+//   discoveredVrchat, selectedVrchatIp,
+//   refreshDiscoveredVrchat, selectVrchat
+//
+// Vue resolves an unbound template identifier through the render context, so
+// `discoveredVrchat.length` throws a TypeError during render and the whole
+// page fails to mount. The IPC chain (preload -> main) was intact the whole
+// time, which is why the bug looked like a backend problem.
+//
+// `npm run typecheck:web` does NOT catch this: plain `tsc` does not type
+// check Vue templates, so the missing destructures sail through.
+//
+// This suite compiles every renderer page with @vue/compiler-sfc and asserts
+// that the template only references identifiers the script block actually
+// binds. It runs under plain Node with no Electron and no build step.
+//
+// Run from the repository root:
+//
+//   npm run test:renderer
+// ============================================================================
+const { test, describe } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const repoRoot = path.resolve(__dirname, '..');
+const pagesDir = path.join(repoRoot, 'renderer', 'src', 'pages');
+
+// @vue/compiler-sfc ships with the Vue toolchain the renderer already uses.
+const { parse, compileScript, compileTemplate } = require('@vue/compiler-sfc');
+
+/**
+ * Compile one SFC and return the identifiers its template references that the
+ * script block does not bind.
+ *
+ * @param {string} file Absolute path to the .vue file.
+ * @returns {{ unresolved: string[], errors: string[] }}
+ */
+function analyseSfc(file) {
+  const source = fs.readFileSync(file, 'utf8');
+  const { descriptor, errors } = parse(source, { filename: file });
+  if (errors.length) {
+    return { unresolved: [], errors: errors.map((e) => e.message || String(e)) };
+  }
+  if (!descriptor.template) {
+    return { unresolved: [], errors: [] };
+  }
+  // Placeholder pages have no script block at all — nothing to resolve against.
+  if (!descriptor.script && !descriptor.scriptSetup) {
+    return { unresolved: [], errors: [] };
+  }
+
+  let bindings;
+  try {
+    bindings = compileScript(descriptor, { id: file }).bindings;
+  } catch (err) {
+    return { unresolved: [], errors: [err.message] };
+  }
+
+  const compiled = compileTemplate({
+    source: descriptor.template.content,
+    filename: file,
+    id: file,
+    compilerOptions: { bindingMetadata: bindings }
+  });
+  if (compiled.errors.length) {
+    return {
+      unresolved: [],
+      errors: compiled.errors.map((e) => e.message || String(e))
+    };
+  }
+
+  const known = new Set(Object.keys(bindings));
+  const unresolved = [
+    ...new Set(
+      [...compiled.code.matchAll(/_ctx\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1])
+    )
+  ].filter((name) => !known.has(name));
+
+  return { unresolved, errors: [] };
+}
+
+describe('renderer page templates', () => {
+  const pageFiles = fs
+    .readdirSync(pagesDir)
+    .filter((f) => f.endsWith('.vue'))
+    .map((f) => path.join(pagesDir, f));
+
+  test('every page compiles without template errors', () => {
+    const failures = [];
+    for (const file of pageFiles) {
+      const { errors } = analyseSfc(file);
+      if (errors.length) {
+        failures.push(`${path.basename(file)}: ${errors.join('; ')}`);
+      }
+    }
+    assert.deepEqual(failures, [], `Template compile errors:\n${failures.join('\n')}`);
+  });
+
+  test('no page references a template identifier the script does not bind', () => {
+    const failures = [];
+    for (const file of pageFiles) {
+      const { unresolved } = analyseSfc(file);
+      if (unresolved.length) {
+        failures.push(
+          `${path.basename(file)}: ${unresolved.sort().join(', ')}`
+        );
+      }
+    }
+    assert.deepEqual(
+      failures,
+      [],
+      `Unbound template identifiers (these throw at render time and blank the page):\n${failures.join('\n')}`
+    );
+  });
+
+  test('the OSC page binds every identifier its template uses', () => {
+    // The specific regression: these six were returned by the state factory
+    // but never destructured, so the page threw on first render.
+    const oscPage = path.join(pagesDir, 'OscPage.vue');
+    const { unresolved } = analyseSfc(oscPage);
+    assert.deepEqual(
+      unresolved,
+      [],
+      `OscPage.vue references unbound identifiers: ${unresolved.join(', ')}`
+    );
+  });
+});
