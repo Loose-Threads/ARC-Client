@@ -33,7 +33,7 @@ import https from 'node:https'
 import { app } from 'electron'
 import debug from '../../services/debugger'
 import configManager from '../../services/configManager'
-import type { WhisperConfig, WhisperCommand } from '../../services/configManager'
+import type { WhisperConfig, WhisperCommand, WhisperCommandParam } from '../../services/configManager'
 import type { OscServiceLike } from './osc-types'
 
 // ── OSC module-toggle contract ────────────────────────────────────
@@ -198,6 +198,17 @@ const WHISPER_SAMPLE_RATE = 16000
 // forever so nothing flushed until the 30s max-utterance cap. Mirrors
 // MIN_INPUT_LEVEL_FLOOR in whisper-worker.js.
 const MIN_INPUT_LEVEL = 1
+// How long to wait for a worker to report its exit after stop() before we
+// settle engineState ourselves. Slightly longer than the 500ms terminate grace
+// so a healthy worker always wins the race and reports a clean exit.
+const STOP_WATCHDOG_MS = 2_500
+// Gradual command ramps. 15s is the ceiling the UI offers; a command saved with
+// a longer value is clamped rather than rejected so an old config still fires.
+const GRADUAL_MAX_MS = 15_000
+const GRADUAL_MIN_MS = 100
+// ~30 Hz is smooth to the eye and cheap on the OSC path (a 15s ramp is ~450
+// datagrams, which is nothing next to normal avatar parameter traffic).
+const GRADUAL_TICK_MS = 33
 
 // ── Worker resolution ─────────────────────────────────────────────
 
@@ -303,6 +314,14 @@ export class WhisperAddon {
   // clobber the NEW worker's engineState — UI gets stuck at
   // 'stopping' / 'stopped' even though the new worker is healthy.
   private workerGeneration = 0
+  // Generation of the worker that was most recently asked to stop, and a
+  // watchdog for that stop. stop() bumps workerGeneration (so the old worker's
+  // exit handler treats itself as superseded), which used to mean NOTHING ever
+  // moved engineState off 'stopping' when the worker failed to exit. The UI
+  // then sat on "Stopping..." forever and the Start button stayed disabled.
+  // Tracking the stop target separately lets the watchdog settle the state.
+  private stoppingGeneration = -1
+  private stopWatchdog: ReturnType<typeof setTimeout> | null = null
 
   // Public callbacks — the renderer composable subscribes via these
   // (or, more typically, via the IPC channels main/index.ts wires up).
@@ -751,6 +770,10 @@ export class WhisperAddon {
     // new worker's lifecycle and can leave the UI stuck).
     this.workerGeneration += 1
     const myGeneration = this.workerGeneration
+    // A new worker supersedes any stop still in flight; drop its watchdog so
+    // it cannot settle the state of the worker we are about to create.
+    this.clearStopWatchdog()
+    this.stoppingGeneration = -1
     try {
       // Log which path we're loading so prod asar path issues are
       // immediately obvious in the Electron log.
@@ -804,15 +827,28 @@ export class WhisperAddon {
       // init before we set isRunning = true" from "user called stop()".
       const wasRunning = this.isRunning
       const wasStarting = this.pendingInitResolve !== null
+      // A deliberate stop must never surface as an error, even when it lands
+      // mid-init (where pendingInitResolve is still set).
+      const deliberateStop = this.stoppingGeneration === myGeneration
       this.isRunning = false
       this.worker = null
+      // If this was the worker stop() asked to go, its exit is the
+      // confirmation we were waiting for — settle now rather than waiting
+      // for the watchdog.
+      if (deliberateStop) {
+        this.stoppingGeneration = -1
+        this.clearStopWatchdog()
+      }
       // Any in-flight init promise is now dead — reject it.
       if (this.pendingInitResolve) {
         const r = this.pendingInitResolve
         this.pendingInitResolve = null
         r(false)
       }
-      if (wasRunning && code !== 0) {
+      if (deliberateStop) {
+        debug.info(`[whisper] worker gen=${myGeneration} exited after a requested stop (code=${code})`)
+        this.engineState = 'stopped'
+      } else if (wasRunning && code !== 0) {
         debug.error(`[whisper] worker gen=${myGeneration} exited unexpectedly while running (code=${code})`)
         this.engineState = 'error'
         this.lastError = `Worker exited unexpectedly (code=${code})`
@@ -823,8 +859,7 @@ export class WhisperAddon {
         this.engineState = 'error'
         this.lastError = `Worker exited unexpectedly during start (code=${code})`
       } else {
-        // Either: user explicitly called stop(), or worker hadn't
-        // reached `running` yet (still in `starting`). No error.
+        // Worker hadn't reached `running` yet (still in `starting`). No error.
         debug.info(`[whisper] worker gen=${myGeneration} exited cleanly (code=${code})`)
         this.engineState = 'stopped'
       }
@@ -896,6 +931,10 @@ export class WhisperAddon {
   }
 
   stop(): void {
+    // Any in-flight gradual ramp must die with the engine even when the engine
+    // itself is already stopped — a ramp started moments before the user hit
+    // Stop would otherwise keep pushing OSC with nothing left to cancel it.
+    this.clearRamps()
     // If we're not even running, no-op. Avoid spurious 'stopping'
     // state pushes when stop() is called redundantly.
     if (!this.isRunning && this.engineState === 'stopped') {
@@ -912,19 +951,31 @@ export class WhisperAddon {
     // doesn't see the level meter continue to animate.
     this.onCaptureControl?.({ action: 'stop' })
 
-    // Snapshot the worker reference and bump the generation. Any
-    // late 'exit' event from this worker becomes a no-op once a new
-    // start() creates worker #N+1.
+    // Snapshot the worker reference. Deliberately do NOT bump the generation:
+    // start() already bumps it when the next worker is created, which is what
+    // makes a stopped worker's late exit a no-op. Bumping here made the exit
+    // handler ignore the very worker stop() asked to kill, so nothing ever
+    // moved the state off 'stopping' and the Start button stayed disabled.
     const workerToStop = this.worker
-    const stopGen = ++this.workerGeneration
+    const stopGen = this.workerGeneration
     this.worker = null
 
     if (!workerToStop) {
       // No worker alive — we can short-circuit straight to 'stopped'.
+      this.clearStopWatchdog()
+      this.stoppingGeneration = -1
       this.engineState = 'stopped'
       this.pushStatus()
       return
     }
+
+    // Record which generation is being torn down. The exit handler no longer
+    // reports state for a superseded generation (it cannot tell a stop from a
+    // stop+start), so this is what tells the watchdog whether the worker we
+    // asked to stop has actually gone.
+    this.stoppingGeneration = stopGen
+    this.armStopWatchdog(stopGen)
+
     try {
       workerToStop.postMessage({ type: 'shutdown' })
     } catch (err) {
@@ -932,23 +983,46 @@ export class WhisperAddon {
       // terminate after the grace period.
       debug.warn(`[whisper] stop: shutdown send failed: ${err instanceof Error ? err.message : String(err)}`)
     }
-    // Give the worker 500ms to shut down cleanly, then force-terminate
-    // THIS specific worker (not whatever this.worker points at now).
-    // The 'exit' handler on this worker will fire with stopGen, which
-    // is now stale (this.workerGeneration is higher), so the no-op
-    // guard short-circuits and we don't accidentally transition the
-    // NEW worker to 'stopped'.
+    // Give the worker 500ms to shut down cleanly, then force-terminate it.
+    // workerToStop is a captured reference, so terminating it can never touch a
+    // worker created by a later start(). Skipped only when a new start() has
+    // already superseded this stop and will have its own lifecycle to manage.
     setTimeout(() => {
       if (stopGen !== this.workerGeneration) return // supersession
       try {
         workerToStop.terminate()
       } catch {
-        // swallow
+        // already gone
       }
     }, 500)
-    // Note: we DO NOT pushStatus 'stopped' here — only after the
-    // exit handler confirms the worker actually exited. If a new
-    // start() is in flight, the new exit handler will fire too.
+  }
+
+  /**
+   * Settle engineState if the worker we asked to stop never reports its exit.
+   * A worker that is wedged in inference (or whose terminate() is blocked on a
+   * native call) never fires 'exit', and because stop() bumps the generation
+   * the exit handler would ignore it anyway. Without this the UI stays on
+   * "Stopping..." forever and cannot start again.
+   */
+  private armStopWatchdog(stopGen: number): void {
+    this.clearStopWatchdog()
+    this.stopWatchdog = setTimeout(() => {
+      this.stopWatchdog = null
+      if (this.stoppingGeneration !== stopGen) return
+      if (stopGen !== this.workerGeneration) return
+      this.stoppingGeneration = -1
+      this.isRunning = false
+      this.engineState = 'stopped'
+      this.pushStatus()
+      debug.warn(`[whisper] stop: worker gen=${stopGen} did not exit within the watchdog window — settling to stopped`)
+    }, STOP_WATCHDOG_MS)
+  }
+
+  private clearStopWatchdog(): void {
+    if (this.stopWatchdog) {
+      clearTimeout(this.stopWatchdog)
+      this.stopWatchdog = null
+    }
   }
 
   // ── Public audio entry point (called from the whisper-audio-chunk
@@ -1317,6 +1391,17 @@ export class WhisperAddon {
 
   // Fire a matched command: send each parameter via oscService, then notify
   // the renderer so the transcript shows the command badge.
+  // Active gradual ramps, keyed by `${address}\u0000${direction}`. A repeat of
+  // the same command replaces its ramp instead of stacking a second one, so
+  // saying "lights up" twice does not double the send rate.
+  private ramps = new Map<string, ReturnType<typeof setInterval>>()
+
+  /** Stop every in-flight gradual ramp. Called on stop() and on disable. */
+  private clearRamps(): void {
+    for (const timer of this.ramps.values()) clearInterval(timer)
+    this.ramps.clear()
+  }
+
   private fireCommand(cmd: WhisperCommand, direction: 'forward' | 'reverse'): void {
     if (!this.oscService) return
     for (const p of cmd.parameters) {
@@ -1331,6 +1416,21 @@ export class WhisperAddon {
         } else if (p.type === 'bool' && typeof p.value === 'boolean') {
           value = !p.value
         }
+      }
+      // Gradual only makes sense for a numeric target. Bool/string params are
+      // discrete, so they always fire in one step regardless of the setting.
+      const numeric = p.type === 'f' || p.type === 'i'
+      if (p.mode === 'gradual' && numeric) {
+        const target = typeof value === 'number' ? value : Number(value)
+        if (Number.isFinite(target)) {
+          // Ramp from the value this direction would otherwise have started
+          // at: forward starts from the reverse value, reverse from the
+          // forward value. Falling back to 0 keeps a fresh param sane.
+          const from = this.resolveRampStart(p, direction, target)
+          this.startRamp(p, direction, from, target, p.durationMs)
+          continue
+        }
+        debug.warn(`[whisper] gradual command ${cmd.name}: non-numeric target ${JSON.stringify(value)}, sending in one step`)
       }
       debug.info(
         `[whisper] OSC → ${p.address} = ${JSON.stringify(value)} (${direction}) [cmd: ${cmd.name}]`
@@ -1353,6 +1453,73 @@ export class WhisperAddon {
       matchedCommandName: cmd.name,
       matchedDirection: direction
     })
+  }
+
+  /**
+   * Where a ramp should start from. Forward ramps up from the reverse value and
+   * reverse ramps down from the forward value, which is what makes "lights up"
+   * / "lights down" behave as a pair without the user configuring a start.
+   */
+  private resolveRampStart(p: WhisperCommandParam, direction: 'forward' | 'reverse', target: number): number {
+    const opposite = direction === 'forward' ? p.reverseValue : p.value
+    if (typeof opposite === 'number' && Number.isFinite(opposite)) return opposite
+    if (typeof opposite === 'string' && opposite.trim() !== '') {
+      const parsed = Number(opposite)
+      if (Number.isFinite(parsed)) return parsed
+    }
+    return 0
+  }
+
+  /**
+   * Ramp a numeric parameter from `from` to `to` over `durationMs`, emitting a
+   * value on every tick so the parameter eases rather than snapping. The final
+   * tick always sends the exact target so float rounding cannot leave the
+   * parameter a hair short.
+   */
+  private startRamp(
+    p: WhisperCommandParam,
+    direction: 'forward' | 'reverse',
+    from: number,
+    to: number,
+    durationMs: number | undefined
+  ): void {
+    const osc = this.oscService
+    if (!osc) return
+    const requested = typeof durationMs === 'number' && Number.isFinite(durationMs) ? durationMs : 0
+    const duration = Math.min(GRADUAL_MAX_MS, Math.max(GRADUAL_MIN_MS, Math.round(requested)))
+    const key = `${p.address}\u0000${direction}`
+    // Replace rather than stack: a repeat of the same command restarts its ramp.
+    const existing = this.ramps.get(key)
+    if (existing) clearInterval(existing)
+
+    // Ints must step through whole numbers or the receiver sees a float type
+    // for an int parameter.
+    const round = p.type === 'i' ? Math.round : (n: number) => n
+    const startedAt = Date.now()
+    const step = () => {
+      const elapsed = Date.now() - startedAt
+      const t = elapsed >= duration ? 1 : elapsed / duration
+      const value = round(from + (to - from) * t)
+      try {
+        osc.sendOscArgs(p.address, [{ type: p.type, value }])
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        debug.warn(`[whisper] gradual OSC send failed for ${p.address}: ${message}`)
+      }
+      if (t >= 1) {
+        const timer = this.ramps.get(key)
+        if (timer) clearInterval(timer)
+        this.ramps.delete(key)
+      }
+    }
+    // Send the start value immediately so the ramp visibly begins on the tick
+    // the command fired rather than one frame later.
+    step()
+    if (this.ramps.has(key)) return
+    this.ramps.set(key, setInterval(step, GRADUAL_TICK_MS))
+    debug.info(
+      `[whisper] OSC ramp → ${p.address} ${from}→${to} over ${duration}ms (${direction})`
+    )
   }
 
   private pushStatus(): void {
