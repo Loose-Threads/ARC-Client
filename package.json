@@ -33,6 +33,7 @@
     "release": "node scripts/publish-release.mjs",
     "release:beta": "node scripts/publish-release.mjs --beta",
     "test:oscquery": "node --test tests/test-oscquery.cjs",
+    "test:renderer": "node --test tests/test-renderer-templates.cjs",
     "test:crashreport": "node --test tests/test-crash-report.cjs",
     "test:appearance": "node --test tests/test-appearance-persistence.cjs",
     "test:heartrate": "node --test tests/test-heartrate-window.cjs",
