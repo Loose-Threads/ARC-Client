@@ -275,7 +275,7 @@ function linksBreakdown(panel: PanelInfo): string {
         <router-link to="/" class="btn btn-primary nav-link" :class="{ active: isActive('/') }">Main View</router-link>
         <router-link to="/osc" class="btn btn-primary nav-link" :class="{ active: isActive('/osc') }">OSC</router-link>
         <div class="tree-item">
-          <button class="tree-toggle extras-toggle modules-toggle" :class="{ expanded: extrasOpen }" type="button" @click="extrasOpen = !extrasOpen">
+          <button class="btn btn-primary tree-toggle extras-toggle modules-toggle" :class="{ expanded: extrasOpen }" type="button" @click="extrasOpen = !extrasOpen">
             <span class="arrow">&#9656;</span>
             <span>Modules</span>
           </button>
@@ -289,6 +289,7 @@ function linksBreakdown(panel: PanelInfo): string {
               <router-link to="/openshock" class="tree-child" :class="{ active: isActive('/openshock') }">OpenShock</router-link>
               <router-link to="/oscleash" class="tree-child" :class="{ active: isActive('/oscleash') }">OSC Leash</router-link>
               <router-link to="/rave-safe" class="tree-child" :class="{ active: isActive('/rave-safe') }">Rave Safe</router-link>
+              <router-link to="/arc-presets" class="tree-child" :class="{ active: isActive('/arc-presets') }">ARC Presets</router-link>
               <router-link to="/soundboard" class="tree-child" :class="{ active: isActive('/soundboard') }">SoundBoard</router-link>
               <router-link to="/oscgoesbrrr" class="tree-child" :class="{ active: isActive('/oscgoesbrrr') }">OscGoesBrrr</router-link>
               <router-link to="/vrc-timeline" class="tree-child" :class="{ active: isActive('/vrc-timeline') }">VRC Timeline</router-link>
@@ -522,6 +523,13 @@ function linksBreakdown(panel: PanelInfo): string {
 .extras-toggle,
 .modules-toggle {
   justify-content: center;
+  width: 100%;
+  margin-bottom: 10px;
+  font-family: inherit;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 0.85em;
 }
 
 :deep(.tree-content.expanded) {
