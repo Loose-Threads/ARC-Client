@@ -7,6 +7,8 @@ const props = defineProps<{
   minBpm: number | null
   maxBpm: number | null
   avgBpm: number | null
+  rangeFrom?: number | null
+  rangeTo?: number | null
 }>()
 const emit = defineEmits<{
   pan: [offsetMs: number]
@@ -57,6 +59,16 @@ function getTooltipBg() { return cssVar('--surface-3', '#252a33') }
 function getTooltipBorder() { return cssVar('--border-default', '#3a4150') }
 function getTimeRange() {
   const d = props.data
+  // Plot against the requested window, not the extent of the returned rows.
+  // Deriving the domain from the data made the axis jump around between polls
+  // and left the line bunched against one edge whenever the window held only a
+  // few samples — the "strange bounding" the range buttons were supposed to
+  // control.
+  const from = props.rangeFrom
+  const to = props.rangeTo
+  if (typeof from === 'number' && typeof to === 'number' && to > from) {
+    return { minT: from, maxT: to }
+  }
   if (d.length === 0) return { minT: 0, maxT: 1 }
   const minT = d[0].time
   const maxT = d[d.length - 1].time
@@ -273,7 +285,10 @@ function drawStatsOverlay() {
   ctx.textBaseline = 'top'
   const items: Array<{ label: string; value: string; color: string }> = []
   if (props.data.length > 0) {
-    items.push({ label: 'NOW', value: `${props.data[props.data.length - 1].value}`, color: cssVar('--color-danger', '#f87171') })
+    // "NOW" is only truthful while the window tracks the clock; a paused window
+    // ends at a fixed point in the past, so label it LAST there.
+    const last = props.data[props.data.length - 1].value
+    items.push({ label: props.isLive ? 'NOW' : 'LAST', value: `${last}`, color: cssVar('--color-danger', '#f87171') })
   }
   if (minBpm !== null) items.push({ label: 'MIN', value: String(minBpm), color: cssVar('--color-success', '#4ade80') })
   if (avgBpm !== null) items.push({ label: 'AVG', value: String(avgBpm), color: cssVar('--color-warning', '#fbbf24') })
@@ -438,7 +453,7 @@ onUnmounted(() => {
   resizeObserver?.disconnect()
   if (animFrame !== null) cancelAnimationFrame(animFrame)
 })
-watch(() => [props.data, props.isLive, props.minBpm, props.maxBpm, props.avgBpm], () => { scheduleDraw() }, { deep: false })
+watch(() => [props.data, props.isLive, props.minBpm, props.maxBpm, props.avgBpm, props.rangeFrom, props.rangeTo], () => { scheduleDraw() }, { deep: false })
 </script>
 <template>
   <div ref="containerRef" class="hr-chart-container">
