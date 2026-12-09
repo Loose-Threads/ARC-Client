@@ -80,10 +80,14 @@
     --space-6: calc(24px * var(--density));
     --space-8: calc(32px * var(--density));
 
-    /* --- Typography --- */
+    /* --- Typography ---
+     * Fonts are intentionally theme-independent: every theme uses this stack.
+     * A preset changes palette, radii, shadows and ornament — not the typeface,
+     * so switching themes never reflows the layout. Do not override
+     * --font-sans/--font-mono/--font-display inside a :root[data-theme] block. */
     --font-scale: 1;
-    --font-sans: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
-    --font-mono: 'Cascadia Code', 'JetBrains Mono', 'Consolas', 'Courier New', monospace;
+    --font-sans: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    --font-mono: 'Courier New', monospace;
     --font-display: var(--font-sans);
     --font-size-base: calc(14px * var(--font-scale));
     --font-size-sm: calc(12px * var(--font-scale));
@@ -154,7 +158,6 @@
     --radius-lg: calc(14px * var(--radius-scale));
     --shadow-md: 0 4px 18px rgba(0, 0, 0, 0.45);
     --shadow-lg: 0 12px 36px rgba(0, 0, 0, 0.55);
-    --font-sans: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
     --line-height-base: 1.6;
 }
 
@@ -259,10 +262,8 @@
     --scrollbar-thumb: #6b2e34;
     --scrollbar-thumb-hover: var(--accent);
 
-    /* Typography — elegant serifs for display */
-    --font-sans: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
-    --font-mono: 'Cascadia Code', 'JetBrains Mono', 'Consolas', 'Courier New', monospace;
-    --font-display: 'Cinzel', 'Trajan Pro', 'Times New Roman', serif;
+    /* Typography — size only; the typeface comes from the base stack so every
+     * preset renders in the same font. */
     --font-size-display: calc(34px * var(--font-scale));
 
     /* --- Themed extensions (page-level overrides consume these) --- */
@@ -289,7 +290,6 @@
         0 16px 40px rgba(0, 0, 0, 0.75),
         0 0 48px rgba(220, 20, 60, 0.25),
         inset 0 1px 0 rgba(220, 20, 60, 0.08);
-    --font-sans: 'Cinzel', 'Trajan Pro', 'Times New Roman', serif;
     --line-height-base: 1.5;
 }
 
@@ -515,10 +515,8 @@
     --scrollbar-thumb: #5a2e8a;
     --scrollbar-thumb-hover: var(--accent);
 
-    /* Typography — elegant serifs for display */
-    --font-sans: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
-    --font-mono: 'Cascadia Code', 'JetBrains Mono', 'Consolas', 'Courier New', monospace;
-    --font-display: 'Cinzel', 'Trajan Pro', 'Times New Roman', serif;
+    /* Typography — size only; the typeface comes from the base stack so every
+     * preset renders in the same font. */
     --font-size-display: calc(34px * var(--font-scale));
 
     /* --- Themed extensions (page-level overrides consume these) --- */
@@ -545,7 +543,6 @@
         0 16px 40px rgba(0, 0, 0, 0.75),
         0 0 56px rgba(168, 85, 247, 0.3),
         inset 0 1px 0 rgba(168, 85, 247, 0.1);
-    --font-sans: 'Cinzel', 'Trajan Pro', 'Times New Roman', serif;
     --line-height-base: 1.5;
 }
 
@@ -741,9 +738,7 @@
     --code-bg: #000000;
     --code-text: #00ff9c;
 
-    --font-sans: 'JetBrains Mono', 'Cascadia Code', 'Consolas', 'Courier New', monospace;
-    --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Consolas', 'Courier New', monospace;
-    --font-display: var(--font-mono);
+    /* Typeface comes from the base stack; only line-height is theme-specific. */
     --line-height-base: 1.4;
 
     --input-bg: #0a0a0a;
@@ -939,10 +934,8 @@
     --scrollbar-thumb: #34495e;
     --scrollbar-thumb-hover: var(--accent);
 
-    /* Typography — literal original stack (`renderer/style.css` 3ea3b5f) */
-    --font-sans: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    --font-mono: 'Courier New', monospace;
-    --font-display: var(--font-sans);
+    /* Typography — size only. The typeface is the base stack, which already
+     * carries the original preset's stack, so it is not repeated here. */
     --font-size-base: calc(14px * var(--font-scale));
     --font-size-sm: calc(12px * var(--font-scale));
     --font-size-lg: calc(16px * var(--font-scale));

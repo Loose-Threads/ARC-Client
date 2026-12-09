@@ -415,7 +415,7 @@ const {
   font-weight: bold;
 }
 .oscleash-physbone-monitor {
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.4;
 }
@@ -478,7 +478,7 @@ const {
   background-color: #f8f9fa;
   border: 1px solid #dee2e6;
   border-radius: 4px;
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   white-space: pre-line;
 }
@@ -488,7 +488,7 @@ const {
   color: #ecf0f1;
 }
 .oscleash-parameters {
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.4;
 }
