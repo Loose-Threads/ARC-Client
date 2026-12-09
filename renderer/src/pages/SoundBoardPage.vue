@@ -183,7 +183,7 @@ const {
   color: var(--text-tertiary);
 }
 .trigger-address {
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 .trigger-arrow {
@@ -231,7 +231,7 @@ const {
   border-radius: 6px;
   font-size: 12px;
   background: rgba(0, 0, 0, 0.03);
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 .event-time {
   opacity: 0.6;
