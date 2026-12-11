@@ -185,6 +185,14 @@ interface AppConfig {
   oscgoesbrrr: OscGoesbrrrConfig
   autostatus: AutoStatusConfig
   notifications: NotificationsConfig
+  /**
+   * Per-callsign visitor notification opt-in.
+   *
+   * Keyed by callsign and defaulting to absent (off). Deliberately NOT part of
+   * `NotificationsConfig`: that object is the overlay transport settings, while
+   * this is per-connection consent, and it is written far more often.
+   */
+  panelVisitorNotify: Record<string, boolean>
   openshock: OpenShockConfig
   configVersion: number
   [key: string]: unknown
@@ -325,6 +333,9 @@ class ConfigManager {
           batteryReports: false
         }
       },
+      // Per-callsign visitor notification opt-in. Empty means "off for
+      // everyone", which is the default the owner should get.
+      panelVisitorNotify: {},
       // OpenShock configuration
       openshock: {},
       // Version for future migration support
@@ -841,6 +852,32 @@ class ConfigManager {
       xsOverlay: { ...current.xsOverlay, ...(patch.xsOverlay || {}) },
       ovrToolkit: { ...current.ovrToolkit, ...(patch.ovrToolkit || {}) }
     }
+    return this.saveConfig()
+  }
+  /**
+   * The per-callsign visitor notification opt-in map.
+   *
+   * Absent means off — a callsign that was never toggled is not notified.
+   */
+  getPanelVisitorNotify(): Record<string, boolean> {
+    const stored = this.config.panelVisitorNotify
+    if (!stored || typeof stored !== 'object') return {}
+    const out: Record<string, boolean> = {}
+    for (const [callsign, value] of Object.entries(stored)) {
+      if (value === true) out[callsign] = true
+    }
+    return out
+  }
+  /** Set or clear the notification opt-in for one callsign. */
+  setPanelVisitorNotify(callsign: string, enabled: boolean): boolean {
+    if (!callsign || typeof callsign !== 'string') return false
+    const current = this.getPanelVisitorNotify()
+    if (enabled) {
+      current[callsign] = true
+    } else {
+      delete current[callsign]
+    }
+    this.config.panelVisitorNotify = current
     return this.saveConfig()
   }
   getOgbConfig(): OscGoesbrrrConfig {

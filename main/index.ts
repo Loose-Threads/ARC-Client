@@ -422,6 +422,10 @@ function initWebSocket() {
       sendToRenderer('websocket-panel-connections-update', data)
       notificationService?.handlePanelConnectionsUpdate(data)
     })
+    wsManager.on('visitor-roster-update', (data: any) => {
+      sendToRenderer('websocket-visitor-roster-update', data)
+      notificationService?.handleVisitorRosterUpdate(data?.visitors)
+    })
     wsManager.on('feedback-update', (data: any) => {
       sendToRenderer('feedback-update', data)
       debug.info(`Feedback update received: ${data.action} for feedback ${data.feedbackId || 'unknown'}`)
@@ -1687,6 +1691,57 @@ ipcMain.handle('panel-state-set', async (_event, kind: string, value: boolean) =
   if (!wsManager) return { success: false, error: 'Not connected to server' }
   try {
     return await wsManager.setPanelState(kind, value)
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('visitor-roster-get', async () => {
+  if (!wsManager) return { success: false, visitors: [], error: 'Not connected to server' }
+  try {
+    return await wsManager.getVisitorRoster()
+  } catch (error: any) {
+    return { success: false, visitors: [], error: error.message }
+  }
+})
+ipcMain.handle('visitor-disconnect', async (_event, callsign: string) => {
+  if (!wsManager) return { success: false, error: 'Not connected to server' }
+  try {
+    return await wsManager.disconnectVisitor(callsign)
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('visitor-ban', async (_event, callsign: string, options: any) => {
+  if (!wsManager) return { success: false, error: 'Not connected to server' }
+  try {
+    return await wsManager.banVisitor(callsign, options ?? {})
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('visitor-bans-get', async () => {
+  if (!wsManager) return { success: false, bans: [], error: 'Not connected to server' }
+  try {
+    return await wsManager.getVisitorBans()
+  } catch (error: any) {
+    return { success: false, bans: [], error: error.message }
+  }
+})
+ipcMain.handle('visitor-unban', async (_event, banId: number) => {
+  if (!wsManager) return { success: false, error: 'Not connected to server' }
+  try {
+    return await wsManager.unbanVisitor(banId)
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('visitor-notify-get', () => {
+  return { success: true, notify: configManager.getPanelVisitorNotify() }
+})
+ipcMain.handle('visitor-notify-set', (_event, callsign: string, enabled: boolean) => {
+  try {
+    const ok = configManager.setPanelVisitorNotify(callsign, enabled === true)
+    return { success: ok, callsign, enabled: enabled === true }
   } catch (error: any) {
     return { success: false, error: error.message }
   }

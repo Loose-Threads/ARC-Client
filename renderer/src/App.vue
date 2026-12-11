@@ -8,6 +8,7 @@ import { useUpdater } from './composables/useUpdater'
 import { useVRChatAPI } from './composables/useVRChatAPI'
 import CrashReportModal from './components/CrashReportModal.vue'
 import FirstRunDataDirModal from './components/FirstRunDataDirModal.vue'
+import VisitorPanel from './components/VisitorPanel.vue'
 
 const route = useRoute()
 const extrasOpen = ref(false)
@@ -416,6 +417,8 @@ function linksBreakdown(panel: PanelInfo): string {
     <router-view v-else v-slot="{ Component }">
       <component :is="Component" :id="routeViewId" class="main-content view-transition" />
     </router-view>
+
+    <VisitorPanel v-if="isAuthenticated && isConnected" />
   </div>
 
   <!-- Notice toast banners -->

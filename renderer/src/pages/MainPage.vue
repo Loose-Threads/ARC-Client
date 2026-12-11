@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useServerConnection, type PanelInfo } from '../composables/useServerConnection'
+import VisitorPanel from '../components/VisitorPanel.vue'
 
 const {
   isConnected,
@@ -90,5 +91,6 @@ function linksBreakdown(panel: PanelInfo): string {
         </div>
       </div>
     </div>
+    <VisitorPanel v-if="isAuthenticated && isConnected" />
   </div>
 </template>

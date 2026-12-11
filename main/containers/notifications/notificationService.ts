@@ -25,6 +25,20 @@ interface PanelInfo {
   connectionCount: number
 }
 
+/**
+ * One row of the visitor roster, as it arrives from the main process.
+ *
+ * Only `callsign` and `panelName` are used for notifications — the same
+ * fields the owner sees in the side panel. Nothing identifying is ever
+ * forwarded to an overlay target.
+ */
+interface VisitorRosterEntry {
+  callsign: string
+  panelName: string
+  active: boolean
+  connectedAt: number
+}
+
 export interface NotificationsStatus {
   enabled: boolean
   config: NotificationsConfig
@@ -46,6 +60,11 @@ class NotificationService {
   private enabled = false
   private previousPanelCounts = new Map<string, number>()
   private previousPanelNames = new Map<string, string>()
+  /**
+   * Callsigns already announced, so a roster re-push does not repeat a
+   * notification for a connection the owner has already been told about.
+   */
+  private announcedVisitors = new Set<string>()
   private lastAvatarNotificationTime = 0
   private notificationLog: NotificationLogEntry[] = []
   private notificationIdCounter = 0
@@ -269,6 +288,39 @@ class NotificationService {
       }
       this.previousPanelCounts.delete(panelId)
       this.previousPanelNames.delete(panelId)
+    }
+  }
+  /**
+   * Announce a newly-connected visitor, but only when the owner opted in for
+   * that specific callsign.
+   *
+   * Opt-in is per callsign and defaults to off, so a busy public panel cannot
+   * bury the owner in notifications unless they asked for it on a row they
+   * care about. Callsigns are per-connection, so this deliberately does not
+   * try to remember a person across sessions.
+   */
+  handleVisitorRosterUpdate(visitors: VisitorRosterEntry[] | undefined): void {
+    if (!this.enabled || !Array.isArray(visitors)) return
+    const optIn = configManager.getPanelVisitorNotify()
+    for (const visitor of visitors) {
+      if (!visitor?.callsign) continue
+      if (this.announcedVisitors.has(visitor.callsign)) continue
+      this.announcedVisitors.add(visitor.callsign)
+      if (!visitor.active) continue
+      if (optIn[visitor.callsign] !== true) continue
+      this.send(
+        'ARC Client',
+        `Panel: ${visitor.panelName || 'Unnamed Panel'}\nVisitor connected: ${visitor.callsign}`,
+        'panel-visitor'
+      )
+    }
+    // Forget callsigns that have aged out of the roster so the set cannot grow
+    // without bound over a long session.
+    if (this.announcedVisitors.size > 500) {
+      const live = new Set(visitors.map((v) => v.callsign))
+      for (const callsign of this.announcedVisitors) {
+        if (!live.has(callsign)) this.announcedVisitors.delete(callsign)
+      }
     }
   }
   handleAvatarChange(data: { id?: string; name?: string; username?: string }): void {

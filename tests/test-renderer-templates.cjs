@@ -35,6 +35,7 @@ const path = require('node:path');
 
 const repoRoot = path.resolve(__dirname, '..');
 const pagesDir = path.join(repoRoot, 'renderer', 'src', 'pages');
+const componentsDir = path.join(repoRoot, 'renderer', 'src', 'components');
 
 // @vue/compiler-sfc ships with the Vue toolchain the renderer already uses.
 const { parse, compileScript, compileTemplate } = require('@vue/compiler-sfc');
@@ -133,6 +134,45 @@ describe('renderer page templates', () => {
       unresolved,
       [],
       `OscPage.vue references unbound identifiers: ${unresolved.join(', ')}`
+    );
+  });
+});
+
+// Components were not covered originally, so a blank-page bug in a shared
+// component would have shipped the same way the OSC page did. The visitor
+// panel is mounted on every page, which makes an unbound identifier there
+// worse than in a single page.
+describe('renderer component templates', () => {
+  const componentFiles = fs.existsSync(componentsDir)
+    ? fs
+        .readdirSync(componentsDir)
+        .filter((f) => f.endsWith('.vue'))
+        .map((f) => path.join(componentsDir, f))
+    : [];
+
+  test('every component compiles without template errors', () => {
+    const failures = [];
+    for (const file of componentFiles) {
+      const { errors } = analyseSfc(file);
+      if (errors.length) {
+        failures.push(`${path.basename(file)}: ${errors.join('; ')}`);
+      }
+    }
+    assert.deepEqual(failures, [], `Template compile errors:\n${failures.join('\n')}`);
+  });
+
+  test('no component references a template identifier the script does not bind', () => {
+    const failures = [];
+    for (const file of componentFiles) {
+      const { unresolved } = analyseSfc(file);
+      if (unresolved.length) {
+        failures.push(`${path.basename(file)}: ${unresolved.sort().join(', ')}`);
+      }
+    }
+    assert.deepEqual(
+      failures,
+      [],
+      `Unbound template identifiers (these throw at render time):\n${failures.join('\n')}`
     );
   });
 });

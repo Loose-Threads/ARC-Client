@@ -19,6 +19,32 @@ interface ConnectResult {
     user?: { username: string }
 }
 
+/**
+ * One row of the panel owner's visitor roster.
+ *
+ * Deliberately carries no identifying field. The server sends a callsign, the
+ * panel, timing, and an interaction count — never an IP, user agent, or account
+ * name — so there is nothing here for the renderer to leak.
+ */
+export interface PanelVisitor {
+    callsign: string
+    panelId: string
+    panelName: string
+    connectedAt: number
+    active: boolean
+    durationSeconds: number
+    interactions: number
+}
+
+/** One entry in the owner's visitor ban list. */
+export interface PanelVisitorBan {
+    id: number
+    callsign: string | null
+    createdAt: number
+    expiresAt: number | null
+    reason: string | null
+}
+
 type EventHandler = (data: unknown) => void
 
 // Pending request/response correlation entry. Each request sends a UUID linkRequestId;
@@ -574,6 +600,12 @@ class WebSocketManager {
         this.socket.on('panel-connections-update', (data: unknown) => {
             this.emit('panel-connections-update', data)
         })
+        // Server-pushed visitor roster. Arrives on the same debounce as the
+        // panel-connection counts, so the side panel and the panel cards never
+        // disagree about how many people are connected.
+        this.socket.on('visitor-roster-update', (data: unknown) => {
+            this.emit('visitor-roster-update', data)
+        })
         this.socket.on('feedback-update', (data: unknown) => {
             this.emit('feedback-update', data)
         })
@@ -655,6 +687,61 @@ class WebSocketManager {
                 resolve({ success: false, error: 'Request timed out' })
             }, 10000)
         })
+    }
+    /**
+     * One request/ack round trip against the server.
+     *
+     * Every visitor-moderation call has the same shape — emit, wait for the
+     * paired ack, time out into a failure result rather than hanging — so it is
+     * factored out here instead of being repeated five times.
+     */
+    private _requestAck<T>(event: string, payload: any, ackEvent: string, timeoutMs = 10000): Promise<T> {
+        if (!this.isConnected || !this.socket) {
+            return Promise.resolve({ success: false, error: 'Not connected to server' } as T)
+        }
+        return new Promise<T>((resolve) => {
+            let settled = false
+            const done = (value: any): void => {
+                if (settled) return
+                settled = true
+                this.socket?.off(ackEvent, done as any)
+                resolve(value as T)
+            }
+            this.socket!.once(ackEvent, done)
+            this.socket!.emit(event, payload)
+            setTimeout(() => done({ success: false, error: 'Request timed out' }), timeoutMs)
+        })
+    }
+    /**
+     * Fetch the caller's panel visitor roster.
+     *
+     * Returns callsigns only — no IP, user agent, or account name ever reaches
+     * the client, so the renderer has nothing identifying to leak.
+     */
+    getVisitorRoster(): Promise<{ success: boolean; visitors?: PanelVisitor[]; error?: string }> {
+        return this._requestAck('get-visitor-roster', {}, 'visitor-roster')
+    }
+    /** Terminate one visitor's connection to the caller's panel. */
+    disconnectVisitor(callsign: string): Promise<{ success: boolean; callsign?: string; error?: string }> {
+        return this._requestAck('visitor-disconnect', { callsign }, 'visitor-disconnect-ack')
+    }
+    /**
+     * Ban one visitor, then disconnect them.
+     *
+     * Only the callsign is sent. The server resolves it against the caller's own
+     * live sockets and derives the ban identity itself, so the client cannot
+     * name an arbitrary person.
+     */
+    banVisitor(callsign: string, options: { durationHours?: number; permanent?: boolean; reason?: string } = {}): Promise<{ success: boolean; callsign?: string; expiresAt?: number | null; error?: string }> {
+        return this._requestAck('visitor-ban', { callsign, ...options }, 'visitor-ban-ack')
+    }
+    /** Fetch the caller's visitor ban list. */
+    getVisitorBans(): Promise<{ success: boolean; bans?: PanelVisitorBan[]; error?: string }> {
+        return this._requestAck('get-visitor-bans', {}, 'visitor-bans')
+    }
+    /** Lift one of the caller's bans. */
+    unbanVisitor(banId: number): Promise<{ success: boolean; banId?: number; error?: string }> {
+        return this._requestAck('visitor-unban', { banId }, 'visitor-unban-ack')
     }
     /**
      * Toggle autostatus telemetry.

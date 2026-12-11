@@ -108,6 +108,14 @@ const api = {
   requestUnsuppress: (address: string) => ipcRenderer.invoke('request-unsuppress', address),
   clearAllSuppressions: () => ipcRenderer.invoke('clear-all-suppressions'),
   setPanelState: (kind: string, value: boolean) => ipcRenderer.invoke('panel-state-set', kind, value),
+  // Panel visitor moderation (owner-scoped)
+  getVisitorRoster: () => ipcRenderer.invoke('visitor-roster-get'),
+  disconnectVisitor: (callsign: string) => ipcRenderer.invoke('visitor-disconnect', callsign),
+  banVisitor: (callsign: string, options?: any) => ipcRenderer.invoke('visitor-ban', callsign, options),
+  getVisitorBans: () => ipcRenderer.invoke('visitor-bans-get'),
+  unbanVisitor: (banId: number) => ipcRenderer.invoke('visitor-unban', banId),
+  getVisitorNotify: () => ipcRenderer.invoke('visitor-notify-get'),
+  setVisitorNotify: (callsign: string, enabled: boolean) => ipcRenderer.invoke('visitor-notify-set', callsign, enabled),
   // OSC Query status and control
   getOscQueryStatus: () => ipcRenderer.invoke('get-oscquery-status'),
   oscQueryForceReconnect: () => ipcRenderer.invoke('oscquery-force-reconnect'),
@@ -266,6 +274,7 @@ const api = {
   onWebSocketParameterUpdate: (callback: (data: any) => void) => on('websocket-parameter-update', callback),
   onWebSocketServerMessage: (callback: (data: any) => void) => on('websocket-server-message', callback),
   onWebSocketPanelConnectionsUpdate: (callback: (data: any) => void) => on('websocket-panel-connections-update', callback),
+  onVisitorRosterUpdate: (callback: (data: any) => void) => on('websocket-visitor-roster-update', callback),
   onAppSettings: (callback: (data: any) => void) => on('app-settings', callback),
   onOSCLeashMovement: (callback: (data: any) => void) => on('oscleash-movement-data', callback),
   onOSCLeashStatusUpdate: (callback: (data: any) => void) => on('oscleash-status-update', callback),

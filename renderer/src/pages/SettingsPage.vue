@@ -327,6 +327,10 @@ const {
           <span>Server notices from staff</span>
         </label>
       </div>
+      <small class="notif-hint">
+        Visitor alerts are chosen per connection in the Visitors panel, not here —
+        you pick which callsigns are worth being told about.
+      </small>
 
       <h4 class="notif-section-title">Popup settings</h4>
       <p class="description-text">Duration, opacity and volume apply to XSOverlay. OVR Toolkit controls its own popup appearance.</p>
