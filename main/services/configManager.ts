@@ -855,27 +855,29 @@ class ConfigManager {
     return this.saveConfig()
   }
   /**
-   * The per-callsign visitor notification opt-in map.
+   * The per-panel visitor notification opt-in map.
    *
-   * Absent means off — a callsign that was never toggled is not notified.
+   * Keyed by PANEL id, not callsign. A callsign identifies one connection and
+   * disappears with it, so a per-callsign opt-in could never apply to the next
+   * visitor. Absent means off.
    */
   getPanelVisitorNotify(): Record<string, boolean> {
     const stored = this.config.panelVisitorNotify
     if (!stored || typeof stored !== 'object') return {}
     const out: Record<string, boolean> = {}
-    for (const [callsign, value] of Object.entries(stored)) {
-      if (value === true) out[callsign] = true
+    for (const [panelId, value] of Object.entries(stored)) {
+      if (value === true) out[panelId] = true
     }
     return out
   }
-  /** Set or clear the notification opt-in for one callsign. */
-  setPanelVisitorNotify(callsign: string, enabled: boolean): boolean {
-    if (!callsign || typeof callsign !== 'string') return false
+  /** Set or clear the notification opt-in for one panel. */
+  setPanelVisitorNotify(panelId: string, enabled: boolean): boolean {
+    if (!panelId || typeof panelId !== 'string') return false
     const current = this.getPanelVisitorNotify()
     if (enabled) {
-      current[callsign] = true
+      current[panelId] = true
     } else {
-      delete current[callsign]
+      delete current[panelId]
     }
     this.config.panelVisitorNotify = current
     return this.saveConfig()

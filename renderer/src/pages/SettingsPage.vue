@@ -328,8 +328,8 @@ const {
         </label>
       </div>
       <small class="notif-hint">
-        Visitor alerts are chosen per connection in the Visitors panel, not here —
-        you pick which callsigns are worth being told about.
+        Visitor alerts are chosen per panel on the main dashboard, not here —
+        tick "Notify on connect" on the panel you want to hear about.
       </small>
 
       <h4 class="notif-section-title">Popup settings</h4>

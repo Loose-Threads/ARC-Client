@@ -6,8 +6,8 @@ import { debugLog } from './useDebugLog'
  * One row of the visitor roster, as the server sends it.
  *
  * Mirrors `PanelVisitor` in the main process. Every field is non-identifying by
- * construction — there is no IP, user agent, or account name to render even if
- * this component wanted to.
+ * construction — there is no IP, user agent, or account name to render even if a
+ * component wanted to.
  */
 export interface VisitorEntry {
   callsign: string
@@ -28,27 +28,16 @@ export interface VisitorBan {
   reason: string | null
 }
 
-const visitors = ref<VisitorEntry[]>([])
-const bans = ref<VisitorBan[]>([])
-const notifyMap = ref<Record<string, boolean>>({})
-const loading = ref(false)
-const lastError = ref<string | null>(null)
-/** Callsigns with an in-flight action, so buttons disable individually. */
-const pending = ref<Set<string>>(new Set())
-let initialized = false
-
 /** Seconds → `1h 04m` / `4m 12s` / `38s`. */
 export function formatDuration(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(Number(totalSeconds) || 0))
   if (seconds < 60) return `${seconds}s`
   const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) {
-    const remainder = seconds % 60
-    return `${minutes}m ${String(remainder).padStart(2, '0')}s`
+  if (seconds < 3600) {
+    return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
   }
   const hours = Math.floor(minutes / 60)
-  const remainder = minutes % 60
-  return `${hours}h ${String(remainder).padStart(2, '0')}m`
+  return `${hours}h ${String(minutes % 60).padStart(2, '0')}m`
 }
 
 /** `24h` / `3d` / `Permanent`. */
@@ -60,35 +49,53 @@ export function formatBanExpiry(expiresAt: number | null): string {
   return hours <= 48 ? `${hours}h` : `${Math.ceil(hours / 24)}d`
 }
 
+/**
+ * Panel visitor roster.
+ *
+ * EVERY CALLER OWNS ITS OWN SUBSCRIPTION. An earlier version guarded the
+ * `visitor-roster-update` listener behind a module-level `initialized` flag, so
+ * only the first component to mount ever received pushes — every other instance
+ * (and the same instance after a remount) showed whatever it loaded once and
+ * never updated again. The flag is gone: each instance subscribes on mount and
+ * unsubscribes on unmount.
+ *
+ * Notify opt-in is PER PANEL, not per callsign. A callsign belongs to a single
+ * connection and is gone the moment that visitor leaves, so opting in to one was
+ * a decision about a handle that was about to disappear — which is why the toggle
+ * felt like it did nothing.
+ */
 export function useVisitorRoster() {
   const api = useElectronAPI()
 
-  /**
-   * Live visitors only, newest first.
-   *
-   * The roster also carries ended sessions (the 48-hour window), but the side
-   * panel is about acting on who is here now — history is shown separately so
-   * a "Disconnect" button never appears next to someone who already left.
-   */
+  const visitors = ref<VisitorEntry[]>([])
+  const bans = ref<VisitorBan[]>([])
+  /** Panel id → whether new connections on that panel raise a notification. */
+  const notifyMap = ref<Record<string, boolean>>({})
+  const loading = ref(false)
+  const lastError = ref<string | null>(null)
+  /** Callsigns with an in-flight action, so buttons disable individually. */
+  const pending = ref<Set<string>>(new Set())
+
   const activeVisitors = computed(() =>
-    visitors.value
-      .filter((v) => v.active)
-      .slice()
-      .sort((a, b) => b.connectedAt - a.connectedAt)
+    visitors.value.filter((v) => v.active).slice().sort((a, b) => b.connectedAt - a.connectedAt)
   )
-
-  /** Ended sessions inside the 48-hour window, newest first. */
   const recentVisitors = computed(() =>
-    visitors.value
-      .filter((v) => !v.active)
-      .slice()
-      .sort((a, b) => b.connectedAt - a.connectedAt)
+    visitors.value.filter((v) => !v.active).slice().sort((a, b) => b.connectedAt - a.connectedAt)
   )
-
   const activeCount = computed(() => activeVisitors.value.length)
 
-  function isNotifyEnabled(callsign: string): boolean {
-    return notifyMap.value[callsign] === true
+  /** Live visitors for one panel, newest first. */
+  function visitorsForPanel(panelId: string): VisitorEntry[] {
+    return activeVisitors.value.filter((v) => v.panelId === panelId)
+  }
+
+  /** Ended sessions for one panel inside the 48-hour window. */
+  function historyForPanel(panelId: string): VisitorEntry[] {
+    return recentVisitors.value.filter((v) => v.panelId === panelId)
+  }
+
+  function isNotifyEnabled(panelId: string): boolean {
+    return notifyMap.value[panelId] === true
   }
 
   function isPending(callsign: string): boolean {
@@ -98,6 +105,15 @@ export function useVisitorRoster() {
   function markPending(callsign: string, value: boolean): void {
     if (value) pending.value.add(callsign)
     else pending.value.delete(callsign)
+  }
+
+  async function loadNotifyMap(): Promise<void> {
+    try {
+      const result = await api.getVisitorNotify()
+      if (result?.success && result.notify) {
+        notifyMap.value = result.notify as Record<string, boolean>
+      }
+    } catch { /* opt-in state is cosmetic, never block on it */ }
   }
 
   async function refresh(): Promise<void> {
@@ -122,15 +138,6 @@ export function useVisitorRoster() {
     }
   }
 
-  async function loadNotifyMap(): Promise<void> {
-    try {
-      const result = await api.getVisitorNotify()
-      if (result?.success && result.notify) {
-        notifyMap.value = result.notify
-      }
-    } catch { /* opt-in state is cosmetic, never block the panel on it */ }
-  }
-
   async function disconnectVisitor(callsign: string): Promise<boolean> {
     if (pending.value.has(callsign)) return false
     markPending(callsign, true)
@@ -148,13 +155,18 @@ export function useVisitorRoster() {
     }
   }
 
-  async function banVisitor(callsign: string): Promise<boolean> {
+  /**
+   * Ban a live visitor.
+   *
+   * The caller passes only the callsign; the server resolves who that is against
+   * its own live socket map. Deliberately not wired to a per-row button — the UI
+   * funnels it through a picker plus a confirm step.
+   */
+  async function banVisitor(callsign: string, durationHours = 24): Promise<boolean> {
     if (pending.value.has(callsign)) return false
     markPending(callsign, true)
     try {
-      // 24 hours is the default and matches what the server clamps to. The
-      // client never sends an identity — only the callsign it was shown.
-      const result = await api.banVisitor(callsign, { durationHours: 24 })
+      const result = await api.banVisitor(callsign, { durationHours })
       if (!result?.success) {
         lastError.value = result?.error ?? 'Could not ban that visitor'
         return false
@@ -182,43 +194,36 @@ export function useVisitorRoster() {
     }
   }
 
-  async function setNotify(callsign: string, enabled: boolean): Promise<void> {
-    const previous = notifyMap.value[callsign]
-    // Optimistic: the toggle is a local preference, so it should not wait on
-    // disk to feel responsive.
-    if (enabled) notifyMap.value = { ...notifyMap.value, [callsign]: true }
-    else {
-      const next = { ...notifyMap.value }
-      delete next[callsign]
-      notifyMap.value = next
-    }
+  /**
+   * Turn notifications on or off for one panel.
+   *
+   * Reads the saved map back after writing rather than keeping an optimistic
+   * local copy: the main process decides whether to notify, so a local guess that
+   * disagrees with disk is exactly the "toggle does nothing" bug.
+   */
+  async function setNotify(panelId: string, enabled: boolean): Promise<void> {
     try {
-      const result = await api.setVisitorNotify(callsign, enabled)
+      const result = await api.setVisitorNotify(panelId, enabled)
       if (!result?.success) {
-        if (previous) notifyMap.value = { ...notifyMap.value, [callsign]: true }
-        else {
-          const next = { ...notifyMap.value }
-          delete next[callsign]
-          notifyMap.value = next
-        }
+        lastError.value = result?.error ?? 'Could not save the notification setting'
+        return
       }
-    } catch {
-      if (previous) notifyMap.value = { ...notifyMap.value, [callsign]: true }
+      await loadNotifyMap()
+    } catch (error: any) {
+      lastError.value = error?.message ?? 'Could not save the notification setting'
     }
   }
 
   let unsubscribe: (() => void) | null = null
 
   onMounted(async () => {
-    if (!initialized) {
-      initialized = true
-      unsubscribe = api.onVisitorRosterUpdate((data: any) => {
-        if (Array.isArray(data?.visitors)) {
-          visitors.value = data.visitors as VisitorEntry[]
-        }
-      })
-      await loadNotifyMap()
-    }
+    // Per-instance subscription — see the note on the composable.
+    unsubscribe = api.onVisitorRosterUpdate((data: any) => {
+      if (Array.isArray(data?.visitors)) {
+        visitors.value = data.visitors as VisitorEntry[]
+      }
+    })
+    await loadNotifyMap()
     await refresh()
   })
 
@@ -234,6 +239,8 @@ export function useVisitorRoster() {
     activeVisitors,
     recentVisitors,
     activeCount,
+    visitorsForPanel,
+    historyForPanel,
     bans,
     notifyMap,
     loading,

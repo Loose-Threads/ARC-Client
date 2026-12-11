@@ -34,6 +34,7 @@ interface PanelInfo {
  */
 interface VisitorRosterEntry {
   callsign: string
+  panelId: string
   panelName: string
   active: boolean
   connectedAt: number
@@ -291,13 +292,13 @@ class NotificationService {
     }
   }
   /**
-   * Announce a newly-connected visitor, but only when the owner opted in for
-   * that specific callsign.
+   * Announce a newly-connected visitor, but only for panels the owner opted in
+   * on.
    *
-   * Opt-in is per callsign and defaults to off, so a busy public panel cannot
-   * bury the owner in notifications unless they asked for it on a row they
-   * care about. Callsigns are per-connection, so this deliberately does not
-   * try to remember a person across sessions.
+   * Opt-in is PER PANEL and defaults to off. It used to be per callsign, which
+   * meant opting in to a handle that belonged to a single connection and vanished
+   * with it — the toggle looked broken because the thing it named was gone before
+   * the next visitor arrived.
    */
   handleVisitorRosterUpdate(visitors: VisitorRosterEntry[] | undefined): void {
     if (!this.enabled || !Array.isArray(visitors)) return
@@ -307,7 +308,7 @@ class NotificationService {
       if (this.announcedVisitors.has(visitor.callsign)) continue
       this.announcedVisitors.add(visitor.callsign)
       if (!visitor.active) continue
-      if (optIn[visitor.callsign] !== true) continue
+      if (optIn[visitor.panelId] !== true) continue
       this.send(
         'ARC Client',
         `Panel: ${visitor.panelName || 'Unnamed Panel'}\nVisitor connected: ${visitor.callsign}`,

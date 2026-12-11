@@ -42,7 +42,8 @@
     "pack": "electron-builder --dir",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
-    "typecheck": "npm run typecheck:node && npm run typecheck:web"
+    "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "test:visitornotify": "node --test tests/test-visitor-notify.cjs"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
