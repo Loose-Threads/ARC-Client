@@ -79,43 +79,79 @@ export function formatBanExpiry(expiresAt: number | null): string {
  * a decision about a handle that was about to disappear — which is why the toggle
  * felt like it did nothing.
  */
+/**
+ * Roster state is SHARED across every component that asks for it.
+ *
+ * The roster is a property of the signed-in user, not of a component. When each
+ * `PanelVisitors` instance owned its own copy, a dashboard with N panels ran N
+ * independent poll timers against the same endpoint and each instance rendered
+ * whatever its own last fetch happened to return — so two cards could disagree
+ * about the same visitor, and a push that landed between two instances' polls
+ * made the list flicker. One copy, one poll, one truth.
+ */
+const visitors = ref<VisitorEntry[]>([])
+const bans = ref<VisitorBan[]>([])
+/** Staff-configured ban window. Defaults match the server's own default. */
+const banLimits = ref<VisitorBanLimits>({ maxHours: 1, defaultHours: 1 })
+/** Panel id → whether new connections on that panel raise a notification. */
+const notifyMap = ref<Record<string, boolean>>({})
+const loading = ref(false)
+const lastError = ref<string | null>(null)
+/** Callsigns with an in-flight action, so buttons disable individually. */
+const pending = ref<Set<string>>(new Set())
+
+/**
+ * `serverNow - clientNow`, in ms.
+ *
+ * A live row's age is `serverNow - connectedAt`, but `connectedAt` is a
+ * SERVER timestamp and the renderer only has its own clock. If the client
+ * clock runs even a few seconds behind, the subtraction goes negative, the
+ * duration clamps to 0, and the row sits at "0s" until enough real time
+ * passes to cover the skew — which is exactly the "timer doesn't start for
+ * ten seconds" symptom. Every roster payload carries `serverTime`, so the
+ * offset is recomputed on each push and applied when rendering.
+ */
+const clockOffsetMs = ref(0)
+
+/** The server's clock, as best we can tell from the last payload. */
+function serverNow(): number {
+  return Date.now() + clockOffsetMs.value
+}
+
+function applyServerTime(serverTime: unknown): void {
+  const value = Number(serverTime)
+  if (!Number.isFinite(value) || value <= 0) return
+  clockOffsetMs.value = value - Date.now()
+}
+
+/**
+ * How many components are currently using the roster.
+ *
+ * The subscription and the poll belong to the SHARED state, so they must
+ * outlive any single component but still stop when the last one unmounts.
+ */
+let subscribers = 0
+let unsubscribe: (() => void) | null = null
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
+/**
+ * How often the roster is re-fetched while the app is open.
+ *
+ * The server pushes on connect/disconnect, but the INTERACTION COUNTER only
+ * moves when a parameter is set — and a visitor who is idle produces no
+ * pushes at all. Without a poll the row's interaction count freezes until
+ * something else happens to trigger a push, which is why it looked like the
+ * numbers only changed when a menu opened.
+ *
+ * Two seconds rather than five: the roster is a small read on the server, and
+ * the poll is the fallback that covers a missed push. At five seconds a
+ * dropped push left a new visitor invisible long enough to look like the
+ * timer had stalled.
+ */
+const ROSTER_POLL_MS = 2000
+
 export function useVisitorRoster() {
   const api = useElectronAPI()
-
-  const visitors = ref<VisitorEntry[]>([])
-  const bans = ref<VisitorBan[]>([])
-  /** Staff-configured ban window. Defaults match the server's own default. */
-  const banLimits = ref<VisitorBanLimits>({ maxHours: 1, defaultHours: 1 })
-  /** Panel id → whether new connections on that panel raise a notification. */
-  const notifyMap = ref<Record<string, boolean>>({})
-  const loading = ref(false)
-  const lastError = ref<string | null>(null)
-  /** Callsigns with an in-flight action, so buttons disable individually. */
-  const pending = ref<Set<string>>(new Set())
-
-  /**
-   * `serverNow - clientNow`, in ms.
-   *
-   * A live row's age is `serverNow - connectedAt`, but `connectedAt` is a
-   * SERVER timestamp and the renderer only has its own clock. If the client
-   * clock runs even a few seconds behind, the subtraction goes negative, the
-   * duration clamps to 0, and the row sits at "0s" until enough real time
-   * passes to cover the skew — which is exactly the "timer doesn't start for
-   * ten seconds" symptom. Every roster payload carries `serverTime`, so the
-   * offset is recomputed on each push and applied when rendering.
-   */
-  const clockOffsetMs = ref(0)
-
-  /** The server's clock, as best we can tell from the last payload. */
-  function serverNow(): number {
-    return Date.now() + clockOffsetMs.value
-  }
-
-  function applyServerTime(serverTime: unknown): void {
-    const value = Number(serverTime)
-    if (!Number.isFinite(value) || value <= 0) return
-    clockOffsetMs.value = value - Date.now()
-  }
 
   const activeVisitors = computed(() =>
     visitors.value.filter((v) => v.active).slice().sort((a, b) => b.connectedAt - a.connectedAt)
@@ -332,36 +368,26 @@ export function useVisitorRoster() {
     }
   }
 
-  let unsubscribe: (() => void) | null = null
-  let pollTimer: ReturnType<typeof setInterval> | null = null
-
-  /**
-   * How often the roster is re-fetched while the app is open.
-   *
-   * The server pushes on connect/disconnect, but the INTERACTION COUNTER only
-   * moves when a parameter is set — and a visitor who is idle produces no
-   * pushes at all. Without a poll the row's interaction count freezes until
-   * something else happens to trigger a push, which is why it looked like the
-   * numbers only changed when a menu opened. Five seconds is frequent enough
-   * to feel live and cheap enough to ignore: the roster is a small in-memory
-   * read on the server.
-   */
-  const ROSTER_POLL_MS = 5000
-
   onMounted(async () => {
-    // Per-instance subscription — see the note on the composable.
-    unsubscribe = api.onVisitorRosterUpdate((data: any) => {
-      if (Array.isArray(data?.visitors)) {
-        visitors.value = data.visitors as VisitorEntry[]
-        applyServerTime(data?.serverTime)
-      }
-    })
-    await loadNotifyMap()
-    await refresh()
-    pollTimer = setInterval(() => { void refresh() }, ROSTER_POLL_MS)
+    subscribers += 1
+    // The subscription and the poll are started once, by the first component
+    // that needs them, and shared by every later one.
+    if (subscribers === 1) {
+      unsubscribe = api.onVisitorRosterUpdate((data: any) => {
+        if (Array.isArray(data?.visitors)) {
+          visitors.value = data.visitors as VisitorEntry[]
+          applyServerTime(data?.serverTime)
+        }
+      })
+      await loadNotifyMap()
+      await refresh()
+      pollTimer = setInterval(() => { void refresh() }, ROSTER_POLL_MS)
+    }
   })
 
   onUnmounted(() => {
+    subscribers = Math.max(0, subscribers - 1)
+    if (subscribers > 0) return
     if (unsubscribe) {
       unsubscribe()
       unsubscribe = null
