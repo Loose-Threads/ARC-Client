@@ -38,6 +38,7 @@ const {
   disconnectVisitor,
   banVisitor,
   setNotify,
+  submitFeedback,
   loading
 } = useVisitorRoster()
 
@@ -73,6 +74,25 @@ const bannedCallsigns = computed<Set<string>>(() => {
 
 function isBanned(callsign: string): boolean {
   return bannedCallsigns.value.has(callsign)
+}
+
+/**
+ * The owner's verdict on a connection, if they gave one.
+ *
+ * A verdict is a LABEL, not a moderation action — clicking thumbs-down records
+ * an opinion and nothing else. The owner still has to ban explicitly. Keeping
+ * the two separate means a mis-click cannot remove a visitor.
+ */
+function verdictOf(visitor: VisitorEntry): 'good' | 'abusive' | null {
+  return visitor.verdict ?? null
+}
+
+async function rate(visitor: VisitorEntry, verdict: 'good' | 'abusive'): Promise<void> {
+  // Clicking the active verdict again is a no-op rather than a toggle: the
+  // server has no "no opinion" state, and silently clearing a label would lose
+  // the data the owner already contributed.
+  if (verdictOf(visitor) === verdict) return
+  await submitFeedback(visitor.callsign, verdict)
 }
 
 /** A live row's duration, ticking locally between server pushes. */
@@ -191,6 +211,24 @@ async function onNotifyToggle(event: Event): Promise<void> {
           <div class="visitor-row-actions">
             <button
               type="button"
+              class="visitor-btn visitor-btn-verdict"
+              :class="{ active: verdictOf(visitor) === 'good' }"
+              :disabled="isPending(visitor.callsign)"
+              title="Mark this connection as good — helps tune what counts as abuse"
+              aria-label="Mark this connection as good"
+              @click="rate(visitor, 'good')"
+            >👍</button>
+            <button
+              type="button"
+              class="visitor-btn visitor-btn-verdict"
+              :class="{ active: verdictOf(visitor) === 'abusive' }"
+              :disabled="isPending(visitor.callsign)"
+              title="Mark this connection as abusive — helps tune what counts as abuse"
+              aria-label="Mark this connection as abusive"
+              @click="rate(visitor, 'abusive')"
+            >👎</button>
+            <button
+              type="button"
               class="visitor-btn"
               :disabled="isPending(visitor.callsign)"
               @click="disconnectVisitor(visitor.callsign)"
@@ -240,6 +278,24 @@ async function onNotifyToggle(event: Event): Promise<void> {
             </span>
           </div>
           <div class="visitor-row-actions">
+            <button
+              type="button"
+              class="visitor-btn visitor-btn-verdict"
+              :class="{ active: verdictOf(visitor) === 'good' }"
+              :disabled="isPending(visitor.callsign)"
+              title="Mark this connection as good — helps tune what counts as abuse"
+              aria-label="Mark this connection as good"
+              @click="rate(visitor, 'good')"
+            >👍</button>
+            <button
+              type="button"
+              class="visitor-btn visitor-btn-verdict"
+              :class="{ active: verdictOf(visitor) === 'abusive' }"
+              :disabled="isPending(visitor.callsign)"
+              title="Mark this connection as abusive — helps tune what counts as abuse"
+              aria-label="Mark this connection as abusive"
+              @click="rate(visitor, 'abusive')"
+            >👎</button>
             <button
               type="button"
               class="visitor-btn visitor-btn-danger"
@@ -392,6 +448,10 @@ async function onNotifyToggle(event: Event): Promise<void> {
   padding: 0.35rem 0.45rem;
   border-radius: 6px;
   background: var(--surface-raised, rgba(255, 255, 255, 0.035));
+  /* Four controls plus a callsign do not fit on one line in a narrow card, so
+     the actions drop to their own line instead of squeezing the meta text into
+     a wrap. */
+  flex-wrap: wrap;
 }
 
 .visitor-row-history {
@@ -403,7 +463,7 @@ async function onNotifyToggle(event: Event): Promise<void> {
   flex-direction: column;
   gap: 0.05rem;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 8rem;
 }
 
 .visitor-callsign {
@@ -414,12 +474,14 @@ async function onNotifyToggle(event: Event): Promise<void> {
 .visitor-meta {
   font-size: 0.68rem;
   opacity: 0.7;
+  white-space: nowrap;
 }
 
 .visitor-row-actions {
   display: flex;
   gap: 0.3rem;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .visitor-btn {
@@ -444,6 +506,25 @@ async function onNotifyToggle(event: Event): Promise<void> {
 .visitor-btn-danger {
   border-color: var(--color-danger, #dc4646);
   color: var(--color-danger, #dc4646);
+}
+
+/* Verdict buttons are a label, not an action — they sit quieter than the
+   moderation buttons beside them so a mis-click is less likely. */
+.visitor-btn-verdict {
+  padding: 0.22rem 0.35rem;
+  font-size: 0.72rem;
+  line-height: 1;
+  opacity: 0.55;
+}
+
+.visitor-btn-verdict:hover:not(:disabled) {
+  opacity: 1;
+}
+
+.visitor-btn-verdict.active {
+  opacity: 1;
+  border-color: var(--accent, #7c5cff);
+  background: var(--surface-hover, rgba(255, 255, 255, 0.07));
 }
 
 .visitor-ban-confirm {

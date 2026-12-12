@@ -34,6 +34,8 @@ export interface PanelVisitor {
     active: boolean
     durationSeconds: number
     interactions: number
+    /** The owner's own verdict on this connection, when they gave one. */
+    verdict: 'good' | 'abusive' | null
 }
 
 /** One entry in the owner's visitor ban list. */
@@ -43,6 +45,28 @@ export interface PanelVisitorBan {
     createdAt: number
     expiresAt: number | null
     reason: string | null
+}
+
+/**
+ * The owner's verdict on one connection, with the connection's shape snapshotted
+ * at verdict time.
+ *
+ * The snapshot is the point: it is what lets an operator compare "good" and
+ * "abusive" connections on the numbers the owner was actually reacting to,
+ * long after the history row has aged out.
+ */
+export interface PanelConnectionFeedback {
+    id: number
+    panelId: string
+    verdict: 'good' | 'abusive'
+    note: string | null
+    durationSeconds: number
+    actionCount: number
+    parameterSetCount: number
+    accessType: string | null
+    abuseScoreAtVerdict: number
+    createdAt: number
+    updatedAt: number
 }
 
 type EventHandler = (data: unknown) => void
@@ -762,6 +786,21 @@ class WebSocketManager {
     /** Lift one of the caller's bans. */
     unbanVisitor(banId: number): Promise<{ success: boolean; banId?: number; error?: string }> {
         return this._requestAck('visitor-unban', { banId }, 'visitor-unban-ack')
+    }
+    /**
+     * Record the owner's verdict on one connection.
+     *
+     * A LABEL, not a moderation action: it never disconnects or bans anyone.
+     * The server resolves the callsign against the caller's own connections and
+     * snapshots the connection's shape at verdict time, so the label stays
+     * meaningful after the history row ages out.
+     */
+    submitVisitorFeedback(callsign: string, verdict: 'good' | 'abusive', note?: string): Promise<{ success: boolean; callsign?: string; verdict?: 'good' | 'abusive'; error?: string }> {
+        return this._requestAck('visitor-feedback', { callsign, verdict, ...(note ? { note } : {}) }, 'visitor-feedback-ack')
+    }
+    /** Fetch the caller's own connection feedback history. */
+    getVisitorFeedback(): Promise<{ success: boolean; feedback?: PanelConnectionFeedback[]; error?: string }> {
+        return this._requestAck('get-visitor-feedback', {}, 'visitor-feedback-list')
     }
     /**
      * Toggle autostatus telemetry.

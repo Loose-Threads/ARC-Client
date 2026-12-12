@@ -114,6 +114,8 @@ const api = {
   banVisitor: (callsign: string, options?: any) => ipcRenderer.invoke('visitor-ban', callsign, options),
   getVisitorBans: () => ipcRenderer.invoke('visitor-bans-get'),
   unbanVisitor: (banId: number) => ipcRenderer.invoke('visitor-unban', banId),
+  submitVisitorFeedback: (callsign: string, verdict: 'good' | 'abusive', note?: string) => ipcRenderer.invoke('visitor-feedback', callsign, verdict, note),
+  getVisitorFeedback: () => ipcRenderer.invoke('visitor-feedback-get'),
   getVisitorNotify: () => ipcRenderer.invoke('visitor-notify-get'),
   setVisitorNotify: (callsign: string, enabled: boolean) => ipcRenderer.invoke('visitor-notify-set', callsign, enabled),
   // OSC Query status and control

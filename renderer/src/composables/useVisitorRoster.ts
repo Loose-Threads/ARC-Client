@@ -17,6 +17,8 @@ export interface VisitorEntry {
   active: boolean
   durationSeconds: number
   interactions: number
+  /** The owner's own verdict on this connection, when they gave one. */
+  verdict: 'good' | 'abusive' | null
 }
 
 /** One entry in the owner's ban list. */
@@ -294,6 +296,42 @@ export function useVisitorRoster() {
     }
   }
 
+  /**
+   * Record the owner's verdict on one connection.
+   *
+   * A LABEL, not a moderation action — it never disconnects or bans anyone. The
+   * server snapshots the connection's shape at verdict time, so the label stays
+   * useful after the history row ages out.
+   *
+   * The roster is refreshed afterwards because the verdict is rendered on the
+   * row, and the server is the authority on what was stored.
+   */
+  async function submitFeedback(
+    callsign: string,
+    verdict: 'good' | 'abusive',
+    note?: string
+  ): Promise<boolean> {
+    if (pending.value.has(callsign)) return false
+    markPending(callsign, true)
+    try {
+      const result = await api.submitVisitorFeedback(callsign, verdict, note)
+      if (!result?.success) {
+        lastError.value = result?.error ?? 'Could not save the feedback'
+        debugLog(`Feedback (${verdict}) for ${callsign} failed: ${lastError.value}`, 'warn')
+        return false
+      }
+      debugLog(`Marked connection ${callsign} as ${verdict}`)
+      await refresh()
+      return true
+    } catch (error: any) {
+      lastError.value = error?.message ?? 'Could not save the feedback'
+      debugLog(`Feedback (${verdict}) for ${callsign} threw: ${lastError.value}`, 'error')
+      return false
+    } finally {
+      markPending(callsign, false)
+    }
+  }
+
   let unsubscribe: (() => void) | null = null
   let pollTimer: ReturnType<typeof setInterval> | null = null
 
@@ -353,6 +391,7 @@ export function useVisitorRoster() {
     disconnectVisitor,
     banVisitor,
     unbanVisitor,
-    setNotify
+    setNotify,
+    submitFeedback
   }
 }

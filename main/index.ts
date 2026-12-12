@@ -1735,6 +1735,22 @@ ipcMain.handle('visitor-unban', async (_event, banId: number) => {
     return { success: false, error: error.message }
   }
 })
+ipcMain.handle('visitor-feedback', async (_event, callsign: string, verdict: 'good' | 'abusive', note?: string) => {
+  if (!wsManager) return { success: false, error: 'Not connected to server' }
+  try {
+    return await wsManager.submitVisitorFeedback(callsign, verdict, note)
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('visitor-feedback-get', async () => {
+  if (!wsManager) return { success: false, feedback: [], error: 'Not connected to server' }
+  try {
+    return await wsManager.getVisitorFeedback()
+  } catch (error: any) {
+    return { success: false, feedback: [], error: error.message }
+  }
+})
 ipcMain.handle('visitor-notify-get', () => {
   return { success: true, notify: configManager.getPanelVisitorNotify() }
 })
