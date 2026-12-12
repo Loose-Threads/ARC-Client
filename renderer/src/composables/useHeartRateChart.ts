@@ -18,7 +18,9 @@ export interface TimeRange {
 }
 const RANGE_PRESETS: Record<string, TimeRange> = {
   '60s': { fromMs: 60_000, toMs: 0 },
+  '1m': { fromMs: 60_000, toMs: 0 },
   '5m': { fromMs: 5 * 60_000, toMs: 0 },
+  '10m': { fromMs: 10 * 60_000, toMs: 0 },
   '15m': { fromMs: 15 * 60_000, toMs: 0 },
   '1h': { fromMs: 60 * 60_000, toMs: 0 },
   '6h': { fromMs: 6 * 60 * 60_000, toMs: 0 },

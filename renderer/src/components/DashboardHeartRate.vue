@@ -19,6 +19,15 @@ import HeartRateChart from './HeartRateChart.vue'
  */
 const DEFAULT_PRESET = '5m'
 
+/**
+ * Windows offered on the dashboard card.
+ *
+ * The card is a glanceable summary, so it offers the short windows an owner
+ * actually watches during a session. The full HypeRate page keeps the long
+ * ranges (6h through 30d) and the custom picker.
+ */
+const DASHBOARD_PRESETS = ['1m', '5m', '10m', '15m'] as const
+
 const { status, trackers } = useHyperate()
 const {
   chartData,
@@ -26,6 +35,7 @@ const {
   isLive,
   timeRange,
   trackerId,
+  selectedRange,
   setRange,
   onZoom,
   onPanOffset,
@@ -133,9 +143,21 @@ function toggleLive(): void {
           @pan="onPanOffset"
           @zoom="onZoom"
         />
-      </div>      <p v-else class="dashboard-heartrate-empty">
+      </div>
+      <p v-else class="dashboard-heartrate-empty">
         Waiting for data from the tracker.
       </p>
+
+      <div class="heartrate-ranges">
+        <button
+          v-for="preset in DASHBOARD_PRESETS"
+          :key="preset"
+          type="button"
+          class="heartrate-range"
+          :class="{ active: selectedRange === preset }"
+          @click="setRange(preset)"
+        >{{ preset }}</button>
+      </div>
 
       <p class="heartrate-window">
         Last {{ windowLabel }} · scroll to zoom, drag to pan
@@ -211,6 +233,33 @@ function toggleLive(): void {
   margin: 0;
   font-size: 0.66rem;
   opacity: 0.55;
+}
+
+.heartrate-ranges {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.heartrate-range {
+  flex: 1;
+  padding: 0.15rem 0;
+  font-size: 0.66rem;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle, #3a3a4a);
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.heartrate-range:hover {
+  opacity: 1;
+}
+
+.heartrate-range.active {
+  border-color: var(--accent, #7c5cff);
+  color: var(--accent, #7c5cff);
+  opacity: 1;
 }
 
 .dashboard-heartrate-empty {
