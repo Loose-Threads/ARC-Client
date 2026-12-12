@@ -91,6 +91,30 @@ export function useVisitorRoster() {
   /** Callsigns with an in-flight action, so buttons disable individually. */
   const pending = ref<Set<string>>(new Set())
 
+  /**
+   * `serverNow - clientNow`, in ms.
+   *
+   * A live row's age is `serverNow - connectedAt`, but `connectedAt` is a
+   * SERVER timestamp and the renderer only has its own clock. If the client
+   * clock runs even a few seconds behind, the subtraction goes negative, the
+   * duration clamps to 0, and the row sits at "0s" until enough real time
+   * passes to cover the skew — which is exactly the "timer doesn't start for
+   * ten seconds" symptom. Every roster payload carries `serverTime`, so the
+   * offset is recomputed on each push and applied when rendering.
+   */
+  const clockOffsetMs = ref(0)
+
+  /** The server's clock, as best we can tell from the last payload. */
+  function serverNow(): number {
+    return Date.now() + clockOffsetMs.value
+  }
+
+  function applyServerTime(serverTime: unknown): void {
+    const value = Number(serverTime)
+    if (!Number.isFinite(value) || value <= 0) return
+    clockOffsetMs.value = value - Date.now()
+  }
+
   const activeVisitors = computed(() =>
     visitors.value.filter((v) => v.active).slice().sort((a, b) => b.connectedAt - a.connectedAt)
   )
@@ -137,6 +161,7 @@ export function useVisitorRoster() {
       const result = await api.getVisitorRoster()
       if (result?.success && Array.isArray(result.visitors)) {
         visitors.value = result.visitors as VisitorEntry[]
+        applyServerTime(result.serverTime)
         lastError.value = null
       } else if (result?.error) {
         lastError.value = String(result.error)
@@ -250,22 +275,42 @@ export function useVisitorRoster() {
   }
 
   let unsubscribe: (() => void) | null = null
+  let pollTimer: ReturnType<typeof setInterval> | null = null
+
+  /**
+   * How often the roster is re-fetched while the app is open.
+   *
+   * The server pushes on connect/disconnect, but the INTERACTION COUNTER only
+   * moves when a parameter is set — and a visitor who is idle produces no
+   * pushes at all. Without a poll the row's interaction count freezes until
+   * something else happens to trigger a push, which is why it looked like the
+   * numbers only changed when a menu opened. Five seconds is frequent enough
+   * to feel live and cheap enough to ignore: the roster is a small in-memory
+   * read on the server.
+   */
+  const ROSTER_POLL_MS = 5000
 
   onMounted(async () => {
     // Per-instance subscription — see the note on the composable.
     unsubscribe = api.onVisitorRosterUpdate((data: any) => {
       if (Array.isArray(data?.visitors)) {
         visitors.value = data.visitors as VisitorEntry[]
+        applyServerTime(data?.serverTime)
       }
     })
     await loadNotifyMap()
     await refresh()
+    pollTimer = setInterval(() => { void refresh() }, ROSTER_POLL_MS)
   })
 
   onUnmounted(() => {
     if (unsubscribe) {
       unsubscribe()
       unsubscribe = null
+    }
+    if (pollTimer) {
+      clearInterval(pollTimer)
+      pollTimer = null
     }
   })
 
@@ -283,6 +328,7 @@ export function useVisitorRoster() {
     lastError,
     isNotifyEnabled,
     isPending,
+    serverNow,
     refresh,
     disconnectVisitor,
     banVisitor,

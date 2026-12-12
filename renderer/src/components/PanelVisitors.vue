@@ -32,6 +32,7 @@ const {
   banLimits,
   isNotifyEnabled,
   isPending,
+  serverNow,
   refresh,
   disconnectVisitor,
   banVisitor,
@@ -42,11 +43,11 @@ const {
 const expanded = ref(false)
 const historyOpen = ref(false)
 const pendingBan = ref<{ callsign: string; hours: number; fromHistory: boolean } | null>(null)
-const nowMs = ref(Date.now())
+const nowMs = ref(serverNow())
 let ticker: ReturnType<typeof setInterval> | null = null
 
 onMounted(() => {
-  ticker = setInterval(() => { nowMs.value = Date.now() }, 1000)
+  ticker = setInterval(() => { nowMs.value = serverNow() }, 1000)
 })
 
 onUnmounted(() => {
