@@ -87,10 +87,15 @@ function verdictOf(visitor: VisitorEntry): 'good' | 'abusive' | null {
   return visitor.verdict ?? null
 }
 
+/**
+ * Record the owner's verdict, or switch it.
+ *
+ * Clicking the verdict that is already set is a no-op rather than a toggle: the
+ * server has no "no opinion" state, and silently clearing a label would lose the
+ * data the owner already contributed. Clicking the OTHER verdict switches it —
+ * the server replaces the row rather than adding a second one.
+ */
 async function rate(visitor: VisitorEntry, verdict: 'good' | 'abusive'): Promise<void> {
-  // Clicking the active verdict again is a no-op rather than a toggle: the
-  // server has no "no opinion" state, and silently clearing a label would lose
-  // the data the owner already contributed.
   if (verdictOf(visitor) === verdict) return
   await submitFeedback(visitor.callsign, verdict)
 }
@@ -212,19 +217,21 @@ async function onNotifyToggle(event: Event): Promise<void> {
             <button
               type="button"
               class="visitor-btn visitor-btn-verdict"
-              :class="{ active: verdictOf(visitor) === 'good' }"
+              :class="{ 'active': verdictOf(visitor) === 'good', 'active-good': verdictOf(visitor) === 'good' }"
               :disabled="isPending(visitor.callsign)"
-              title="Mark this connection as good — helps tune what counts as abuse"
+              title="Mark this connection as good, helps tune what counts as abuse"
               aria-label="Mark this connection as good"
+              :aria-pressed="verdictOf(visitor) === 'good'"
               @click="rate(visitor, 'good')"
             >👍</button>
             <button
               type="button"
               class="visitor-btn visitor-btn-verdict"
-              :class="{ active: verdictOf(visitor) === 'abusive' }"
+              :class="{ 'active': verdictOf(visitor) === 'abusive', 'active-abusive': verdictOf(visitor) === 'abusive' }"
               :disabled="isPending(visitor.callsign)"
-              title="Mark this connection as abusive — helps tune what counts as abuse"
+              title="Mark this connection as abusive, helps tune what counts as abuse"
               aria-label="Mark this connection as abusive"
+              :aria-pressed="verdictOf(visitor) === 'abusive'"
               @click="rate(visitor, 'abusive')"
             >👎</button>
             <button
@@ -281,19 +288,21 @@ async function onNotifyToggle(event: Event): Promise<void> {
             <button
               type="button"
               class="visitor-btn visitor-btn-verdict"
-              :class="{ active: verdictOf(visitor) === 'good' }"
+              :class="{ 'active': verdictOf(visitor) === 'good', 'active-good': verdictOf(visitor) === 'good' }"
               :disabled="isPending(visitor.callsign)"
-              title="Mark this connection as good — helps tune what counts as abuse"
+              title="Mark this connection as good, helps tune what counts as abuse"
               aria-label="Mark this connection as good"
+              :aria-pressed="verdictOf(visitor) === 'good'"
               @click="rate(visitor, 'good')"
             >👍</button>
             <button
               type="button"
               class="visitor-btn visitor-btn-verdict"
-              :class="{ active: verdictOf(visitor) === 'abusive' }"
+              :class="{ 'active': verdictOf(visitor) === 'abusive', 'active-abusive': verdictOf(visitor) === 'abusive' }"
               :disabled="isPending(visitor.callsign)"
-              title="Mark this connection as abusive — helps tune what counts as abuse"
+              title="Mark this connection as abusive, helps tune what counts as abuse"
               aria-label="Mark this connection as abusive"
+              :aria-pressed="verdictOf(visitor) === 'abusive'"
               @click="rate(visitor, 'abusive')"
             >👎</button>
             <button
@@ -521,10 +530,31 @@ async function onNotifyToggle(event: Event): Promise<void> {
   opacity: 1;
 }
 
+/* The chosen verdict is unmistakable: green for good, red for abusive. The
+   previous single accent colour made a recorded verdict look like an ordinary
+   hover, so the owner could not tell whether their click had landed.
+
+   These selectors are deliberately as specific as `.visitor-btn:hover:not(:disabled)`
+   above. At a lower specificity the hover rule won and repainted the button grey
+   the moment the pointer was still over it after the click — which is exactly
+   what made a recorded verdict look like it had cleared. */
 .visitor-btn-verdict.active {
   opacity: 1;
-  border-color: var(--accent, #7c5cff);
-  background: var(--surface-hover, rgba(255, 255, 255, 0.07));
+  font-weight: 600;
+}
+
+.visitor-btn-verdict.active-good,
+.visitor-btn-verdict.active-good:hover:not(:disabled) {
+  border-color: var(--color-success, #4ade80);
+  background: color-mix(in srgb, var(--color-success, #4ade80) 20%, transparent);
+  color: var(--color-success, #4ade80);
+}
+
+.visitor-btn-verdict.active-abusive,
+.visitor-btn-verdict.active-abusive:hover:not(:disabled) {
+  border-color: var(--color-danger, #dc4646);
+  background: color-mix(in srgb, var(--color-danger, #dc4646) 20%, transparent);
+  color: var(--color-danger, #dc4646);
 }
 
 .visitor-ban-confirm {

@@ -349,11 +349,22 @@ export function useVisitorRoster() {
   ): Promise<boolean> {
     if (pending.value.has(callsign)) return false
     markPending(callsign, true)
+    // Light the button immediately. The round trip is a websocket hop plus a
+    // roster rebuild, and waiting for it made the click look like it did
+    // nothing. `refresh()` below reconciles with whatever the server stored,
+    // so a rejected verdict corrects itself rather than sticking.
+    const previous = visitors.value.find((v) => v.callsign === callsign)?.verdict ?? null
+    visitors.value = visitors.value.map((v) =>
+      v.callsign === callsign ? { ...v, verdict } : v
+    )
     try {
       const result = await api.submitVisitorFeedback(callsign, verdict, note)
       if (!result?.success) {
         lastError.value = result?.error ?? 'Could not save the feedback'
         debugLog(`Feedback (${verdict}) for ${callsign} failed: ${lastError.value}`, 'warn')
+        visitors.value = visitors.value.map((v) =>
+          v.callsign === callsign ? { ...v, verdict: previous } : v
+        )
         return false
       }
       debugLog(`Marked connection ${callsign} as ${verdict}`)
@@ -362,6 +373,9 @@ export function useVisitorRoster() {
     } catch (error: any) {
       lastError.value = error?.message ?? 'Could not save the feedback'
       debugLog(`Feedback (${verdict}) for ${callsign} threw: ${lastError.value}`, 'error')
+      visitors.value = visitors.value.map((v) =>
+        v.callsign === callsign ? { ...v, verdict: previous } : v
+      )
       return false
     } finally {
       markPending(callsign, false)
