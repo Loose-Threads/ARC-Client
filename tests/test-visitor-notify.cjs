@@ -177,4 +177,116 @@ describe('panel visitor notifications', () => {
       'banVisitor must not accept a permanent option'
     );
   });
+
+  test('live durations are measured against the server clock', () => {
+    // A live row's age is `serverNow - connectedAt`, but connectedAt is a
+    // SERVER timestamp. If the renderer subtracted its own clock the result
+    // went negative on a client running even slightly behind, clamped to 0,
+    // and the row sat at "0s" until real time covered the skew — the
+    // "timer doesn't start for ten seconds" symptom.
+    const composablePath = path.join(
+      repoRoot,
+      'renderer',
+      'src',
+      'composables',
+      'useVisitorRoster.ts'
+    );
+    const source = fs.readFileSync(composablePath, 'utf8');
+    assert.ok(
+      source.includes('clockOffsetMs'),
+      'the composable must track a server/client clock offset'
+    );
+    assert.ok(
+      source.includes('applyServerTime'),
+      'the composable must apply serverTime from each payload'
+    );
+    assert.ok(
+      source.includes('serverNow'),
+      'the composable must expose a server-corrected clock'
+    );
+
+    const componentPath = path.join(
+      repoRoot,
+      'renderer',
+      'src',
+      'components',
+      'PanelVisitors.vue'
+    );
+    const component = fs.readFileSync(componentPath, 'utf8');
+    assert.ok(
+      component.includes('serverNow()'),
+      'the component must tick against the server clock, not Date.now()'
+    );
+    assert.ok(
+      !/nowMs\.value = Date\.now\(\)/.test(component),
+      'the component must not tick against the local clock'
+    );
+  });
+
+  test('the roster is polled so idle counters still advance', () => {
+    // The server only pushes on connect/disconnect. A visitor who is idle
+    // produces no pushes, so the interaction count froze until something else
+    // happened to trigger one — which is why it looked like the numbers only
+    // changed when a menu opened.
+    const composablePath = path.join(
+      repoRoot,
+      'renderer',
+      'src',
+      'composables',
+      'useVisitorRoster.ts'
+    );
+    const source = fs.readFileSync(composablePath, 'utf8');
+    assert.ok(
+      source.includes('ROSTER_POLL_MS'),
+      'the composable must define a roster poll interval'
+    );
+    assert.ok(
+      /setInterval\(\(\) => \{ void refresh\(\) \}, ROSTER_POLL_MS\)/.test(source),
+      'the composable must poll refresh on that interval'
+    );
+    assert.ok(
+      source.includes('clearInterval(pollTimer)'),
+      'the poll must be cleared on unmount'
+    );
+  });
+
+  test('the ban button label reflects the configured window', () => {
+    const componentPath = path.join(
+      repoRoot,
+      'renderer',
+      'src',
+      'components',
+      'PanelVisitors.vue'
+    );
+    const component = fs.readFileSync(componentPath, 'utf8');
+    assert.ok(
+      component.includes('formatBanWindowShort(banLimits.defaultHours)'),
+      'the button label must show the configured duration'
+    );
+  });
+
+  test('the confirm step uses the same verb as the button that opened it', () => {
+    // The trigger said "Ban 1h" and the confirm said "Block" — two words for
+    // one action, which reads as a different operation.
+    const componentPath = path.join(
+      repoRoot,
+      'renderer',
+      'src',
+      'components',
+      'PanelVisitors.vue'
+    );
+    const component = fs.readFileSync(componentPath, 'utf8');
+    assert.ok(
+      !/Block <strong>/.test(component),
+      'the confirm prompt must say Ban, not Block'
+    );
+    assert.ok(
+      !/>Block<\/button>/.test(component),
+      'the confirm button must say Ban, not Block'
+    );
+    assert.ok(
+      !/`Block this visitor/.test(component),
+      'the row tooltip must say Ban, not Block'
+    );
+  });
 });

@@ -604,6 +604,8 @@ class WebSocketManager {
         // panel-connection counts, so the side panel and the panel cards never
         // disagree about how many people are connected.
         this.socket.on('visitor-roster-update', (data: unknown) => {
+            const visitors = (data as { visitors?: unknown[] })?.visitors
+            console.log('WebSocket received visitor-roster-update:', Array.isArray(visitors) ? visitors.length : 0, 'entries')
             this.emit('visitor-roster-update', data)
         })
         this.socket.on('feedback-update', (data: unknown) => {
@@ -694,9 +696,14 @@ class WebSocketManager {
      * Every visitor-moderation call has the same shape — emit, wait for the
      * paired ack, time out into a failure result rather than hanging — so it is
      * factored out here instead of being repeated five times.
+     *
+     * Both failure modes are logged. A silent timeout was indistinguishable
+     * from a server-side refusal in the UI, so a moderation action that never
+     * landed looked identical to one that was rejected.
      */
     private _requestAck<T>(event: string, payload: any, ackEvent: string, timeoutMs = 10000): Promise<T> {
         if (!this.isConnected || !this.socket) {
+            console.warn(`[visitor] ${event} refused — not connected to server`)
             return Promise.resolve({ success: false, error: 'Not connected to server' } as T)
         }
         return new Promise<T>((resolve) => {
@@ -705,11 +712,18 @@ class WebSocketManager {
                 if (settled) return
                 settled = true
                 this.socket?.off(ackEvent, done as any)
+                if (value && value.success === false) {
+                    console.warn(`[visitor] ${event} failed: ${value.error ?? 'unknown error'}`)
+                }
                 resolve(value as T)
             }
             this.socket!.once(ackEvent, done)
             this.socket!.emit(event, payload)
-            setTimeout(() => done({ success: false, error: 'Request timed out' }), timeoutMs)
+            setTimeout(() => {
+                if (settled) return
+                console.warn(`[visitor] ${event} timed out after ${timeoutMs}ms`)
+                done({ success: false, error: 'Request timed out' })
+            }, timeoutMs)
         })
     }
     /**

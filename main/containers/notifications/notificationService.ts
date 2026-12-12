@@ -309,6 +309,7 @@ class NotificationService {
       this.announcedVisitors.add(visitor.callsign)
       if (!visitor.active) continue
       if (optIn[visitor.panelId] !== true) continue
+      debug.info(`Visitor ${visitor.callsign} connected to panel ${visitor.panelId} — notifying`)
       this.send(
         'ARC Client',
         `Panel: ${visitor.panelName || 'Unnamed Panel'}\nVisitor connected: ${visitor.callsign}`,

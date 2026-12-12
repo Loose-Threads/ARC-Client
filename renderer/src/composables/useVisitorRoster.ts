@@ -152,7 +152,11 @@ export function useVisitorRoster() {
       if (result?.success && result.notify) {
         notifyMap.value = result.notify as Record<string, boolean>
       }
-    } catch { /* opt-in state is cosmetic, never block on it */ }
+    } catch (error: any) {
+      // Opt-in state is cosmetic — never block on it — but a silent failure
+      // here is what made the toggle look inert, so it is at least recorded.
+      debugLog(`Could not load visitor notify settings: ${error?.message ?? error}`, 'warn')
+    }
   }
 
   async function refresh(): Promise<void> {
@@ -198,11 +202,16 @@ export function useVisitorRoster() {
       const result = await api.disconnectVisitor(callsign)
       if (!result?.success) {
         lastError.value = result?.error ?? 'Could not disconnect that visitor'
+        debugLog(`Disconnect of ${callsign} failed: ${lastError.value}`, 'warn')
         return false
       }
       debugLog(`Disconnected visitor ${callsign}`)
       await refresh()
       return true
+    } catch (error: any) {
+      lastError.value = error?.message ?? 'Could not disconnect that visitor'
+      debugLog(`Disconnect of ${callsign} threw: ${lastError.value}`, 'error')
+      return false
     } finally {
       markPending(callsign, false)
     }
@@ -229,11 +238,16 @@ export function useVisitorRoster() {
       const result = await api.banVisitor(callsign, { durationHours: hours })
       if (!result?.success) {
         lastError.value = result?.error ?? 'Could not ban that visitor'
+        debugLog(`Ban of ${callsign} failed: ${lastError.value}`, 'warn')
         return false
       }
-      debugLog(`Banned visitor ${callsign}`)
+      debugLog(`Banned visitor ${callsign} for ${hours}h`)
       await refresh()
       return true
+    } catch (error: any) {
+      lastError.value = error?.message ?? 'Could not ban that visitor'
+      debugLog(`Ban of ${callsign} threw: ${lastError.value}`, 'error')
+      return false
     } finally {
       markPending(callsign, false)
     }
@@ -244,12 +258,15 @@ export function useVisitorRoster() {
       const result = await api.unbanVisitor(banId)
       if (!result?.success) {
         lastError.value = result?.error ?? 'Could not lift that ban'
+        debugLog(`Unban of ${banId} failed: ${lastError.value}`, 'warn')
         return false
       }
+      debugLog(`Lifted visitor ban ${banId}`)
       await refresh()
       return true
     } catch (error: any) {
       lastError.value = error?.message ?? 'Could not lift that ban'
+      debugLog(`Unban of ${banId} threw: ${lastError.value}`, 'error')
       return false
     }
   }
@@ -266,11 +283,14 @@ export function useVisitorRoster() {
       const result = await api.setVisitorNotify(panelId, enabled)
       if (!result?.success) {
         lastError.value = result?.error ?? 'Could not save the notification setting'
+        debugLog(`Saving notify=${enabled} for ${panelId} failed: ${lastError.value}`, 'warn')
         return
       }
+      debugLog(`Notify for panel ${panelId} set to ${enabled}`)
       await loadNotifyMap()
     } catch (error: any) {
       lastError.value = error?.message ?? 'Could not save the notification setting'
+      debugLog(`Saving notify for ${panelId} threw: ${lastError.value}`, 'error')
     }
   }
 
