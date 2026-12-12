@@ -54,16 +54,15 @@ function linksBreakdown(panel: PanelInfo): string {
     <div class="dashboard-grid">
       <!-- Left: panels -->
       <div class="dashboard-column">
-        <div class="dashboard-panels">
-          <h3>Panels</h3>
-          <div class="panels-grid">
-            <p v-if="!isAuthenticated || !isConnected" class="panels-loading">
-              Connect and authenticate to view your panels
-            </p>
-            <p v-else-if="Object.keys(panelConnectionsData).length === 0" class="panels-loading">
-              No panels found. Create panels in the ARC dashboard.
-            </p>
-            <div v-for="(panel, panelId) in panelConnectionsData" v-else :key="panelId" class="panel-card">
+        <h3 class="column-heading">Panels</h3>
+        <div class="panels-grid">
+          <p v-if="!isAuthenticated || !isConnected" class="panels-loading">
+            Connect and authenticate to view your panels
+          </p>
+          <p v-else-if="Object.keys(panelConnectionsData).length === 0" class="panels-loading">
+            No panels found. Create panels in the ARC dashboard.
+          </p>
+          <div v-for="(panel, panelId) in panelConnectionsData" v-else :key="panelId" class="panel-card">
               <div class="panel-card-header">
                 <h4 class="panel-name">{{ panel.panelName }}</h4>
                 <div class="panel-card-badges">
@@ -108,7 +107,6 @@ function linksBreakdown(panel: PanelInfo): string {
             </div>
           </div>
         </div>
-      </div>
 
       <!-- Right: your own vitals -->
       <div class="dashboard-column dashboard-column-narrow">
@@ -125,7 +123,7 @@ function linksBreakdown(panel: PanelInfo): string {
 
 .dashboard-grid {
   display: grid;
-  grid-template-columns: 1fr minmax(16rem, 22rem);
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
   gap: 1rem;
   align-items: start;
 }
@@ -140,14 +138,14 @@ function linksBreakdown(panel: PanelInfo): string {
   min-width: 0;
 }
 
-.dashboard-panels h3 {
+.column-heading {
   margin: 0 0 0.6rem;
   font-size: 0.9rem;
 }
 
 /* The panel cards are already bordered surfaces; wrapping them in a .card put
    a box inside a box. The heading sits directly above the grid instead. */
-.dashboard-panels .panels-grid {
+.panels-grid {
   margin-top: 0;
 }
 

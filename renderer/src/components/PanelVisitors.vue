@@ -9,9 +9,10 @@ import { useVisitorRoster, formatDuration, type VisitorEntry } from '../composab
  * than the feature warranted, and the tabs hid the live list behind a click. The
  * list now lives where the panel already is, so the owner reads it in place.
  *
- * History is the exception: 48 hours of ended sessions is a long list that would
- * push the panel card down the page, so it opens in its own small modal with a
- * capped height and its own scrollbar.
+ * History opens inline, inside the same card, rather than in a separate modal:
+ * the owner reads a visitor's live row and their past sessions in one place. The
+ * list is capped in height with its own scrollbar so 48 hours of ended sessions
+ * never stretches the card down the page.
  *
  * Ban is never a bare one-click action. Both live and history rows go through a
  * confirm step. The duration is NOT chosen here: it comes from the server's
@@ -142,10 +143,6 @@ async function onNotifyToggle(event: Event): Promise<void> {
   const checked = (event.target as HTMLInputElement).checked
   await setNotify(props.panelId, checked)
 }
-
-function onHistoryKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') closeHistory()
-}
 </script>
 
 <template>
@@ -221,63 +218,54 @@ function onHistoryKeydown(event: KeyboardEvent): void {
       </div>
     </div>
 
-    <!-- History modal: capped height, own scrollbar, so a long list never
-         stretches the panel card. -->
-    <Teleport to="body">
-      <div
-        v-if="historyOpen"
-        class="visitor-modal-backdrop"
-        @click.self="closeHistory"
-        @keydown="onHistoryKeydown"
-      >
-        <div class="visitor-modal" role="dialog" aria-modal="true" aria-label="Visitor history">
-          <header class="visitor-modal-header">
-            <div>
-              <h3>Visitor history</h3>
-              <p class="visitor-modal-sub">{{ panelName }} · last 48 hours</p>
-            </div>
-            <button type="button" class="visitor-modal-close" aria-label="Close" @click="closeHistory">×</button>
-          </header>
+    <!-- History: inline in the card, capped height with its own scrollbar so a
+         long list never stretches the panel card. -->
+    <div v-if="historyOpen" class="panel-visitors-history">
+      <header class="panel-visitors-history-header">
+        <div>
+          <span class="panel-visitors-history-title">Visitor history</span>
+          <span class="panel-visitors-history-sub">{{ panelName }} · last 48 hours</span>
+        </div>
+        <button type="button" class="panel-visitors-history-close" aria-label="Close history" @click="closeHistory">×</button>
+      </header>
 
-          <p v-if="historyCount === 0" class="panel-visitors-empty">No recent connections.</p>
+      <p v-if="historyCount === 0" class="panel-visitors-empty">No recent connections.</p>
 
-          <ul v-else class="visitor-rows visitor-modal-list">
-            <li v-for="visitor in history" :key="visitor.callsign" class="visitor-row visitor-row-history">
-              <div class="visitor-row-main">
-                <span class="visitor-callsign">{{ visitor.callsign }}</span>
-                <span class="visitor-meta">
-                  {{ formatDuration(visitor.durationSeconds) }} · {{ visitor.interactions }} interaction{{ visitor.interactions === 1 ? '' : 's' }}
-                </span>
-              </div>
-              <div class="visitor-row-actions">
-                <button
-                  type="button"
-                  class="visitor-btn visitor-btn-danger"
-                  :disabled="isPending(visitor.callsign) || isBanned(visitor.callsign)"
-                  :title="`Ban this visitor for ${formatBanWindow(banLimits.defaultHours)}`"
-                  @click="beginBan(visitor.callsign, true)"
-                >{{ isBanned(visitor.callsign) ? 'Banned' : `Ban ${formatBanWindowShort(banLimits.defaultHours)}` }}</button>
-              </div>
-            </li>
-          </ul>
-
-          <div v-if="pendingBan && pendingBan.fromHistory" class="visitor-ban-confirm">
-            <p>
-              Ban <strong>{{ pendingBan.callsign }}</strong> from all your panels for {{ formatBanWindow(pendingBan.hours) }}?
-            </p>
-            <div class="visitor-ban-actions">
-              <button type="button" class="visitor-btn" @click="cancelBan">Cancel</button>
-              <button type="button" class="visitor-btn visitor-btn-danger" @click="confirmBan">Ban</button>
-            </div>
+      <ul v-else class="visitor-rows visitor-history-list">
+        <li v-for="visitor in history" :key="visitor.callsign" class="visitor-row visitor-row-history">
+          <div class="visitor-row-main">
+            <span class="visitor-callsign">{{ visitor.callsign }}</span>
+            <span class="visitor-meta">
+              {{ formatDuration(visitor.durationSeconds) }} · {{ visitor.interactions }} interaction{{ visitor.interactions === 1 ? '' : 's' }}
+            </span>
           </div>
+          <div class="visitor-row-actions">
+            <button
+              type="button"
+              class="visitor-btn visitor-btn-danger"
+              :disabled="isPending(visitor.callsign) || isBanned(visitor.callsign)"
+              :title="`Ban this visitor for ${formatBanWindow(banLimits.defaultHours)}`"
+              @click="beginBan(visitor.callsign, true)"
+            >{{ isBanned(visitor.callsign) ? 'Banned' : `Ban ${formatBanWindowShort(banLimits.defaultHours)}` }}</button>
+          </div>
+        </li>
+      </ul>
 
-          <footer v-if="bans.length > 0" class="visitor-modal-footer">
-            <span class="visitor-modal-footer-label">Active bans</span>
-            <span class="visitor-modal-footer-count">{{ bans.length }}</span>
-          </footer>
+      <div v-if="pendingBan && pendingBan.fromHistory" class="visitor-ban-confirm">
+        <p>
+          Ban <strong>{{ pendingBan.callsign }}</strong> from all your panels for {{ formatBanWindow(pendingBan.hours) }}?
+        </p>
+        <div class="visitor-ban-actions">
+          <button type="button" class="visitor-btn" @click="cancelBan">Cancel</button>
+          <button type="button" class="visitor-btn visitor-btn-danger" @click="confirmBan">Ban</button>
         </div>
       </div>
-    </Teleport>
+
+      <footer v-if="bans.length > 0" class="panel-visitors-history-footer">
+        <span class="panel-visitors-history-footer-label">Active bans</span>
+        <span class="panel-visitors-history-footer-count">{{ bans.length }}</span>
+      </footer>
+    </div>
   </div>
 </template>
 
@@ -476,98 +464,82 @@ function onHistoryKeydown(event: KeyboardEvent): void {
   justify-content: flex-end;
 }
 
-.visitor-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1.5rem;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(2px);
-}
-
-.visitor-modal {
-  display: flex;
-  flex-direction: column;
-  width: min(26rem, 100%);
-  max-height: min(28rem, 80vh);
-  padding: 0.85rem 0.9rem 0.75rem;
-  border-radius: 10px;
+.panel-visitors-history {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.55rem 0.45rem;
   border: 1px solid var(--border-subtle, #3a3a4a);
-  background: var(--surface-base, #1b1b24);
-  color: inherit;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  border-radius: 7px;
+  background: var(--surface-raised, rgba(255, 255, 255, 0.03));
 }
 
-.visitor-modal-header {
+.panel-visitors-history-header {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
-  margin-bottom: 0.6rem;
+  margin-bottom: 0.45rem;
 }
 
-.visitor-modal-header h3 {
-  margin: 0;
-  font-size: 0.86rem;
+.panel-visitors-history-title {
+  display: block;
+  font-size: 0.76rem;
   font-weight: 600;
 }
 
-.visitor-modal-sub {
-  margin: 0.1rem 0 0;
-  font-size: 0.68rem;
+.panel-visitors-history-sub {
+  display: block;
+  margin-top: 0.05rem;
+  font-size: 0.66rem;
   opacity: 0.6;
 }
 
-.visitor-modal-close {
+.panel-visitors-history-close {
   margin-left: auto;
   border: none;
   background: transparent;
   color: inherit;
-  font-size: 1.1rem;
+  font-size: 1rem;
   line-height: 1;
   opacity: 0.6;
   cursor: pointer;
 }
 
-.visitor-modal-close:hover {
+.panel-visitors-history-close:hover {
   opacity: 1;
 }
 
 /* The list is the only scrolling region, so the header and footer stay put. */
-.visitor-modal-list {
+.visitor-history-list {
+  max-height: 13rem;
   overflow-y: auto;
-  min-height: 0;
   padding-right: 0.25rem;
   scrollbar-width: thin;
 }
 
-.visitor-modal-list::-webkit-scrollbar {
+.visitor-history-list::-webkit-scrollbar {
   width: 6px;
 }
 
-.visitor-modal-list::-webkit-scrollbar-thumb {
+.visitor-history-list::-webkit-scrollbar-thumb {
   border-radius: 3px;
   background: var(--border-subtle, #3a3a4a);
 }
 
-.visitor-modal-footer {
+.panel-visitors-history-footer {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  margin-top: 0.6rem;
-  padding-top: 0.5rem;
+  margin-top: 0.45rem;
+  padding-top: 0.4rem;
   border-top: 1px solid var(--border-subtle, #2f2f3d);
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   opacity: 0.75;
 }
 
-.visitor-modal-footer-label {
+.panel-visitors-history-footer-label {
   font-weight: 600;
 }
 
-.visitor-modal-footer-count {
+.panel-visitors-history-footer-count {
   padding: 0 0.3rem;
   border-radius: 4px;
   background: var(--surface-raised, rgba(255, 255, 255, 0.06));
