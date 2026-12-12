@@ -530,31 +530,57 @@ async function onNotifyToggle(event: Event): Promise<void> {
   opacity: 1;
 }
 
-/* The chosen verdict is unmistakable: green for good, red for abusive. The
-   previous single accent colour made a recorded verdict look like an ordinary
-   hover, so the owner could not tell whether their click had landed.
+/* The chosen verdict must be unmistakable at a glance.
+   The previous version tinted the button at 20% and set `color`, but the button
+   content is an EMOJI — emoji render in their own colour and ignore `color`
+   entirely, so the only cue was a faint background wash that read as a hover.
+   The selection is now carried by a solid fill, a ring, and a check badge, none
+   of which depend on the glyph's colour.
 
    These selectors are deliberately as specific as `.visitor-btn:hover:not(:disabled)`
    above. At a lower specificity the hover rule won and repainted the button grey
-   the moment the pointer was still over it after the click — which is exactly
-   what made a recorded verdict look like it had cleared. */
+   the moment the pointer was still over it after the click. */
 .visitor-btn-verdict.active {
   opacity: 1;
+  position: relative;
   font-weight: 600;
+}
+
+.visitor-btn-verdict.active::after {
+  content: '✓';
+  position: absolute;
+  top: -0.4rem;
+  right: -0.4rem;
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  font-size: 0.55rem;
+  line-height: 0.85rem;
+  text-align: center;
+  color: #0b0b12;
+  font-weight: 700;
 }
 
 .visitor-btn-verdict.active-good,
 .visitor-btn-verdict.active-good:hover:not(:disabled) {
   border-color: var(--color-success, #4ade80);
-  background: color-mix(in srgb, var(--color-success, #4ade80) 20%, transparent);
-  color: var(--color-success, #4ade80);
+  background: color-mix(in srgb, var(--color-success, #4ade80) 42%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-success, #4ade80) 45%, transparent);
+}
+
+.visitor-btn-verdict.active-good::after {
+  background: var(--color-success, #4ade80);
 }
 
 .visitor-btn-verdict.active-abusive,
 .visitor-btn-verdict.active-abusive:hover:not(:disabled) {
   border-color: var(--color-danger, #dc4646);
-  background: color-mix(in srgb, var(--color-danger, #dc4646) 20%, transparent);
-  color: var(--color-danger, #dc4646);
+  background: color-mix(in srgb, var(--color-danger, #dc4646) 42%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-danger, #dc4646) 45%, transparent);
+}
+
+.visitor-btn-verdict.active-abusive::after {
+  background: var(--color-danger, #dc4646);
 }
 
 .visitor-ban-confirm {
