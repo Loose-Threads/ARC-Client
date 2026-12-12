@@ -1,6 +1,6 @@
 {
   "name": "arc-osc-client",
-  "version": "0.95.6-beta.6",
+  "version": "0.95.6-beta.7",
   "author": "ComfyChloe",
   "description": "Standalone OSC Client for ARC-OSC",
   "main": "./out/main/index.js",
