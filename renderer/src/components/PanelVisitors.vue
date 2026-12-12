@@ -118,6 +118,15 @@ function formatBanWindow(hours: number): string {
   return `${minutes} minute${minutes === 1 ? '' : 's'}`
 }
 
+/** Short form for the button label: `1h` / `30m`. */
+function formatBanWindowShort(hours: number): string {
+  if (hours >= 1) {
+    const rounded = Math.round(hours * 100) / 100
+    return `${rounded}h`
+  }
+  return `${Math.max(1, Math.round(hours * 60))}m`
+}
+
 function cancelBan(): void {
   pendingBan.value = null
 }
@@ -193,8 +202,9 @@ function onHistoryKeydown(event: KeyboardEvent): void {
               type="button"
               class="visitor-btn visitor-btn-danger"
               :disabled="isPending(visitor.callsign) || isBanned(visitor.callsign)"
+              :title="`Ban this visitor for ${formatBanWindow(banLimits.defaultHours)}`"
               @click="beginBan(visitor.callsign, false)"
-            >{{ isBanned(visitor.callsign) ? 'Banned' : 'Ban…' }}</button>
+            >{{ isBanned(visitor.callsign) ? 'Banned' : `Ban ${formatBanWindowShort(banLimits.defaultHours)}` }}</button>
           </div>
         </li>
       </ul>
@@ -202,11 +212,11 @@ function onHistoryKeydown(event: KeyboardEvent): void {
       <!-- Live ban confirm: two deliberate clicks. -->
       <div v-if="pendingBan && !pendingBan.fromHistory" class="visitor-ban-confirm">
         <p>
-          Block <strong>{{ pendingBan.callsign }}</strong> from all your panels for {{ formatBanWindow(pendingBan.hours) }}?
+          Ban <strong>{{ pendingBan.callsign }}</strong> from all your panels for {{ formatBanWindow(pendingBan.hours) }}?
         </p>
         <div class="visitor-ban-actions">
           <button type="button" class="visitor-btn" @click="cancelBan">Cancel</button>
-          <button type="button" class="visitor-btn visitor-btn-danger" @click="confirmBan">Block</button>
+          <button type="button" class="visitor-btn visitor-btn-danger" @click="confirmBan">Ban</button>
         </div>
       </div>
     </div>
@@ -244,19 +254,20 @@ function onHistoryKeydown(event: KeyboardEvent): void {
                   type="button"
                   class="visitor-btn visitor-btn-danger"
                   :disabled="isPending(visitor.callsign) || isBanned(visitor.callsign)"
+                  :title="`Ban this visitor for ${formatBanWindow(banLimits.defaultHours)}`"
                   @click="beginBan(visitor.callsign, true)"
-                >{{ isBanned(visitor.callsign) ? 'Banned' : 'Ban' }}</button>
+                >{{ isBanned(visitor.callsign) ? 'Banned' : `Ban ${formatBanWindowShort(banLimits.defaultHours)}` }}</button>
               </div>
             </li>
           </ul>
 
           <div v-if="pendingBan && pendingBan.fromHistory" class="visitor-ban-confirm">
             <p>
-              Block <strong>{{ pendingBan.callsign }}</strong> from all your panels for {{ formatBanWindow(pendingBan.hours) }}?
+              Ban <strong>{{ pendingBan.callsign }}</strong> from all your panels for {{ formatBanWindow(pendingBan.hours) }}?
             </p>
             <div class="visitor-ban-actions">
               <button type="button" class="visitor-btn" @click="cancelBan">Cancel</button>
-              <button type="button" class="visitor-btn visitor-btn-danger" @click="confirmBan">Block</button>
+              <button type="button" class="visitor-btn visitor-btn-danger" @click="confirmBan">Ban</button>
             </div>
           </div>
 
