@@ -28,6 +28,19 @@ export interface VisitorBan {
   reason: string | null
 }
 
+/**
+ * The owner-facing ban window, as configured by staff.
+ *
+ * The server is the authority: it clamps every request to `maxHours`
+ * regardless of what the client asks for. These values exist so the UI can
+ * label the confirm step honestly instead of hardcoding a duration that may
+ * disagree with the server.
+ */
+export interface VisitorBanLimits {
+  maxHours: number
+  defaultHours: number
+}
+
 /** Seconds → `1h 04m` / `4m 12s` / `38s`. */
 export function formatDuration(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(Number(totalSeconds) || 0))
@@ -69,6 +82,8 @@ export function useVisitorRoster() {
 
   const visitors = ref<VisitorEntry[]>([])
   const bans = ref<VisitorBan[]>([])
+  /** Staff-configured ban window. Defaults match the server's own default. */
+  const banLimits = ref<VisitorBanLimits>({ maxHours: 1, defaultHours: 1 })
   /** Panel id → whether new connections on that panel raise a notification. */
   const notifyMap = ref<Record<string, boolean>>({})
   const loading = ref(false)
@@ -126,6 +141,19 @@ export function useVisitorRoster() {
       } else if (result?.error) {
         lastError.value = String(result.error)
       }
+      if (result?.banLimits) {
+        const limits = result.banLimits as Partial<VisitorBanLimits>
+        const maxHours = Number(limits.maxHours)
+        const defaultHours = Number(limits.defaultHours)
+        if (Number.isFinite(maxHours) && maxHours > 0) {
+          banLimits.value = {
+            maxHours,
+            defaultHours: Number.isFinite(defaultHours) && defaultHours > 0
+              ? Math.min(defaultHours, maxHours)
+              : maxHours
+          }
+        }
+      }
       const banResult = await api.getVisitorBans()
       if (banResult?.success && Array.isArray(banResult.bans)) {
         bans.value = banResult.bans as VisitorBan[]
@@ -156,17 +184,24 @@ export function useVisitorRoster() {
   }
 
   /**
-   * Ban a live visitor.
+   * Ban a visitor.
    *
-   * The caller passes only the callsign; the server resolves who that is against
-   * its own live socket map. Deliberately not wired to a per-row button — the UI
-   * funnels it through a picker plus a confirm step.
+   * The caller passes only the callsign; the server resolves who that is
+   * against its own live socket map or the owner's own history rows.
+   * Deliberately not wired to a bare one-click button — the UI funnels it
+   * through a confirm step.
+   *
+   * The duration is a REQUEST. The server clamps it to the staff-configured
+   * `panel_abuse.visitor_ban_max_hours` and measures the window from the
+   * visitor's last connection, so a request for more than the policy allows
+   * simply gets the policy.
    */
-  async function banVisitor(callsign: string, durationHours = 24): Promise<boolean> {
+  async function banVisitor(callsign: string, durationHours?: number): Promise<boolean> {
     if (pending.value.has(callsign)) return false
     markPending(callsign, true)
     try {
-      const result = await api.banVisitor(callsign, { durationHours })
+      const hours = Number.isFinite(durationHours) ? Number(durationHours) : banLimits.value.defaultHours
+      const result = await api.banVisitor(callsign, { durationHours: hours })
       if (!result?.success) {
         lastError.value = result?.error ?? 'Could not ban that visitor'
         return false
@@ -242,6 +277,7 @@ export function useVisitorRoster() {
     visitorsForPanel,
     historyForPanel,
     bans,
+    banLimits,
     notifyMap,
     loading,
     lastError,

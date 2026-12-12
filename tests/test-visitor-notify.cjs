@@ -125,4 +125,56 @@ describe('panel visitor notifications', () => {
       'setNotify must reload the saved map rather than keep a local guess'
     );
   });
+
+  test('the ban window comes from the server, not a hardcoded duration', () => {
+    // The owner-facing ban length is staff-configured
+    // (panel_abuse.visitor_ban_max_hours). A hardcoded duration in the renderer
+    // would disagree with the server's clamp and mislabel the confirm step.
+    const composablePath = path.join(
+      repoRoot,
+      'renderer',
+      'src',
+      'composables',
+      'useVisitorRoster.ts'
+    );
+    const source = fs.readFileSync(composablePath, 'utf8');
+    assert.ok(
+      source.includes('banLimits'),
+      'the composable must expose the server-provided ban limits'
+    );
+    assert.ok(
+      source.includes('result?.banLimits'),
+      'the composable must read banLimits off the roster response'
+    );
+
+    const componentPath = path.join(
+      repoRoot,
+      'renderer',
+      'src',
+      'components',
+      'PanelVisitors.vue'
+    );
+    const component = fs.readFileSync(componentPath, 'utf8');
+    assert.ok(
+      component.includes('banLimits.value.defaultHours'),
+      'the component must take the duration from the server limits'
+    );
+    assert.ok(
+      !/HISTORY_BAN_HOURS|LIVE_BAN_HOURS/.test(component),
+      'the component must not hardcode ban durations'
+    );
+  });
+
+  test('the client never asks for a permanent ban', () => {
+    // Owners cannot place permanent bans; the server ignores the flag. The
+    // client must not offer it either.
+    const wsPath = path.join(repoRoot, 'main', 'services', 'websocketManager.ts');
+    const source = fs.readFileSync(wsPath, 'utf8');
+    const ban = source.match(/banVisitor\(callsign[\s\S]*?\n    \}/);
+    assert.ok(ban, 'banVisitor must exist');
+    assert.ok(
+      !ban[0].includes('permanent'),
+      'banVisitor must not accept a permanent option'
+    );
+  });
 });

@@ -716,9 +716,11 @@ class WebSocketManager {
      * Fetch the caller's panel visitor roster.
      *
      * Returns callsigns only — no IP, user agent, or account name ever reaches
-     * the client, so the renderer has nothing identifying to leak.
+     * the client, so the renderer has nothing identifying to leak. The response
+     * also carries `banLimits`, the staff-configured ban window, so the UI can
+     * label the confirm step with the policy the server will actually apply.
      */
-    getVisitorRoster(): Promise<{ success: boolean; visitors?: PanelVisitor[]; error?: string }> {
+    getVisitorRoster(): Promise<{ success: boolean; visitors?: PanelVisitor[]; banLimits?: { maxHours: number; defaultHours: number }; error?: string }> {
         return this._requestAck('get-visitor-roster', {}, 'visitor-roster')
     }
     /** Terminate one visitor's connection to the caller's panel. */
@@ -726,13 +728,17 @@ class WebSocketManager {
         return this._requestAck('visitor-disconnect', { callsign }, 'visitor-disconnect-ack')
     }
     /**
-     * Ban one visitor, then disconnect them.
+     * Ban one visitor, then disconnect them if they are still connected.
      *
      * Only the callsign is sent. The server resolves it against the caller's own
-     * live sockets and derives the ban identity itself, so the client cannot
-     * name an arbitrary person.
+     * live sockets (or their own history rows) and derives the ban identity
+     * itself, so the client cannot name an arbitrary person.
+     *
+     * `durationHours` is a REQUEST. The server clamps it to the staff-configured
+     * maximum and measures the window from the visitor's last connection. There
+     * is no `permanent` option — owners cannot place permanent bans.
      */
-    banVisitor(callsign: string, options: { durationHours?: number; permanent?: boolean; reason?: string } = {}): Promise<{ success: boolean; callsign?: string; expiresAt?: number | null; error?: string }> {
+    banVisitor(callsign: string, options: { durationHours?: number; reason?: string } = {}): Promise<{ success: boolean; callsign?: string; expiresAt?: number | null; error?: string }> {
         return this._requestAck('visitor-ban', { callsign, ...options }, 'visitor-ban-ack')
     }
     /** Fetch the caller's visitor ban list. */

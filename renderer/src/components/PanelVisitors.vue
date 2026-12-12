@@ -14,8 +14,11 @@ import { useVisitorRoster, formatDuration, type VisitorEntry } from '../composab
  * capped height and its own scrollbar.
  *
  * Ban is never a bare one-click action. Both live and history rows go through a
- * confirm step, and the two durations differ on purpose: a live visitor is
- * actively misbehaving (24h), a history row is a retrospective call (2h).
+ * confirm step. The duration is NOT chosen here: it comes from the server's
+ * `panel_abuse.visitor_ban_max_hours` / `visitor_ban_default_hours`, which staff
+ * tune from the admin panel. The server clamps every request and measures the
+ * window from the visitor's last connection, so the confirm copy shows the
+ * policy rather than a number this component invented.
  */
 const props = defineProps<{
   panelId: string
@@ -26,6 +29,7 @@ const {
   visitorsForPanel,
   historyForPanel,
   bans,
+  banLimits,
   isNotifyEnabled,
   isPending,
   refresh,
@@ -34,11 +38,6 @@ const {
   setNotify,
   loading
 } = useVisitorRoster()
-
-/** Hours a ban lasts when placed from a history row. */
-const HISTORY_BAN_HOURS = 2
-/** Hours a ban lasts when placed against a live connection. */
-const LIVE_BAN_HOURS = 24
 
 const expanded = ref(false)
 const historyOpen = ref(false)
@@ -98,11 +97,24 @@ function closeHistory(): void {
 }
 
 function beginBan(callsign: string, fromHistory: boolean): void {
+  // The duration is the staff-configured default. The server clamps it to
+  // `visitor_ban_max_hours` and measures the window from the visitor's last
+  // connection, so the label below is what will actually be applied.
   pendingBan.value = {
     callsign,
-    hours: fromHistory ? HISTORY_BAN_HOURS : LIVE_BAN_HOURS,
+    hours: banLimits.value.defaultHours,
     fromHistory
   }
+}
+
+/** `1 hour` / `2 hours` / `30 minutes` — for the confirm copy. */
+function formatBanWindow(hours: number): string {
+  if (hours >= 1) {
+    const rounded = Math.round(hours * 100) / 100
+    return `${rounded} hour${rounded === 1 ? '' : 's'}`
+  }
+  const minutes = Math.max(1, Math.round(hours * 60))
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`
 }
 
 function cancelBan(): void {
@@ -189,7 +201,7 @@ function onHistoryKeydown(event: KeyboardEvent): void {
       <!-- Live ban confirm: two deliberate clicks. -->
       <div v-if="pendingBan && !pendingBan.fromHistory" class="visitor-ban-confirm">
         <p>
-          Block <strong>{{ pendingBan.callsign }}</strong> from all your panels for {{ pendingBan.hours }} hours?
+          Block <strong>{{ pendingBan.callsign }}</strong> from all your panels for {{ formatBanWindow(pendingBan.hours) }}?
         </p>
         <div class="visitor-ban-actions">
           <button type="button" class="visitor-btn" @click="cancelBan">Cancel</button>
@@ -239,7 +251,7 @@ function onHistoryKeydown(event: KeyboardEvent): void {
 
           <div v-if="pendingBan && pendingBan.fromHistory" class="visitor-ban-confirm">
             <p>
-              Block <strong>{{ pendingBan.callsign }}</strong> from all your panels for {{ pendingBan.hours }} hours?
+              Block <strong>{{ pendingBan.callsign }}</strong> from all your panels for {{ formatBanWindow(pendingBan.hours) }}?
             </p>
             <div class="visitor-ban-actions">
               <button type="button" class="visitor-btn" @click="cancelBan">Cancel</button>
