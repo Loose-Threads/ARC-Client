@@ -7,85 +7,107 @@ import HeartRateChart from './HeartRateChart.vue'
 /**
  * Compact heart-rate card for the main dashboard.
  *
- * Shows the current BPM large and a fixed 120-second sparkline. It deliberately
- * does NOT reuse the full HypeRate page's range controls — the dashboard answers
- * "what is my heart rate right now", and the full page exists for everything else.
+ * Shows the current BPM large and a chart the user can zoom and pan, the same
+ * way the full HypeRate page works. The dashboard is where an owner actually
+ * sits, so a chart they cannot inspect was the wrong trade: the card keeps a
+ * small default window (5 minutes) but the wheel and drag behave exactly as
+ * they do on the full page.
  *
- * The 120-second window is a fixed literal, not a user setting, because a
- * dashboard card whose window the user can change becomes a second copy of the
- * chart page.
+ * The window is driven by the shared `useHeartRateChart` composable rather than
+ * a local literal, so zooming here cannot drift from the page's own range
+ * handling.
  */
-const WINDOW_SECONDS = 120
+const DEFAULT_PRESET = '5m'
 
-const { status, heartRate } = useHyperate()
+const { status, trackers } = useHyperate()
 const {
   chartData,
   stats,
   isLive,
+  timeRange,
+  trackerId,
   setRange,
-  fetchData
+  onZoom,
+  onPanOffset,
+  goLive,
+  pause,
+  fetchDataNow
 } = useHeartRateChart()
 
 const ready = ref(false)
 
 const configured = computed(() => {
-  const trackers = status.value?.trackers
-  return Array.isArray(trackers) && trackers.length > 0
+  const list = status.value?.trackers
+  return Array.isArray(list) && list.length > 0
 })
 
-/** Points inside the last 120 seconds, for the sparkline. */
-const windowed = computed(() => {
-  const cutoff = Date.now() - WINDOW_SECONDS * 1000
-  return chartData.value.filter((point) => point.time >= cutoff)
+/** The primary tracker, falling back to the first one configured. */
+const primaryTrackerId = computed(() => {
+  const list = trackers.value ?? []
+  const primary = list.find((t) => t.isPrimary)
+  return primary?.deviceId ?? list[0]?.deviceId ?? ''
 })
 
-const hasData = computed(() => windowed.value.length > 1)
+const hasData = computed(() => chartData.value.length > 1)
 
 const currentBpm = computed(() => {
-  if (heartRate.value > 0) return heartRate.value
-  const last = windowed.value[windowed.value.length - 1]
+  const last = chartData.value[chartData.value.length - 1]
   return last?.value ?? 0
 })
 
-const rangeTo = computed(() => Date.now())
-const rangeFrom = computed(() => Date.now() - WINDOW_SECONDS * 1000)
+/** Human label for the window currently on screen. */
+const windowLabel = computed(() => {
+  const spanMs = timeRange.value.toMs - timeRange.value.fromMs
+  const minutes = Math.round(spanMs / 60_000)
+  if (minutes < 1) return `${Math.max(1, Math.round(spanMs / 1000))}s`
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.round(minutes / 60)
+  return `${hours}h`
+})
 
 async function prime(): Promise<void> {
   if (!configured.value) return
   try {
-    // '5m' is the smallest preset that covers the 120-second card window; the
-    // sparkline trims to 120s locally so the card stays a fixed window without
-    // needing a bespoke preset.
-    setRange('5m')
-    await fetchData()
+    // Point the shared composable at the primary tracker before the first
+    // fetch — without this the card queries an empty tracker id and renders
+    // "waiting for data" forever.
+    if (primaryTrackerId.value) trackerId.value = primaryTrackerId.value
+    setRange(DEFAULT_PRESET)
+    fetchDataNow()
   } catch { /* the card degrades to "no data" rather than blocking the page */ }
   ready.value = true
 }
 
-let stopTicker: ReturnType<typeof setInterval> | null = null
-
 onMounted(async () => {
   await prime()
-  // Keep the sparkline rolling without re-fetching every second — the composable
-  // polls on its own schedule; this only advances the visible window.
-  stopTicker = setInterval(() => { if (isLive.value) void fetchData() }, 15_000)
-})
-
-onUnmounted(() => {
-  if (stopTicker) clearInterval(stopTicker)
-  stopTicker = null
 })
 
 watch(configured, async (isConfigured) => {
   if (isConfigured && !ready.value) await prime()
 })
+
+watch(primaryTrackerId, (next) => {
+  if (next && next !== trackerId.value) trackerId.value = next
+})
+
+function toggleLive(): void {
+  if (isLive.value) pause()
+  else goLive()
+}
 </script>
 
 <template>
   <section class="dashboard-heartrate card">
     <header class="dashboard-heartrate-header">
       <h3>Heart Rate</h3>
-      <span v-if="hasData" class="heartrate-state">{{ isLive ? 'Live' : 'Paused' }}</span>
+      <button
+        v-if="hasData"
+        type="button"
+        class="heartrate-state"
+        :class="{ live: isLive }"
+        :title="isLive ? 'Pause the rolling window' : 'Resume the rolling window'"
+        @click="toggleLive"
+      >{{ isLive ? 'Live' : 'Paused' }}</button>
     </header>
 
     <p v-if="!configured" class="dashboard-heartrate-empty">
@@ -100,20 +122,24 @@ watch(configured, async (isConfigured) => {
 
       <div v-if="hasData" class="heartrate-sparkline">
         <HeartRateChart
-          :data="windowed"
+          :data="chartData"
           :is-live="isLive"
           :min-bpm="stats.min"
           :max-bpm="stats.max"
           :avg-bpm="stats.avg"
-          :range-from="rangeFrom"
-          :range-to="rangeTo"
+          :range-from="timeRange.fromMs"
+          :range-to="timeRange.toMs"
+          compact
+          @pan="onPanOffset"
+          @zoom="onZoom"
         />
-      </div>
-      <p v-else class="dashboard-heartrate-empty">
+      </div>      <p v-else class="dashboard-heartrate-empty">
         Waiting for data from the tracker.
       </p>
 
-      <p class="heartrate-window">Last {{ WINDOW_SECONDS }} seconds</p>
+      <p class="heartrate-window">
+        Last {{ windowLabel }} · scroll to zoom, drag to pan
+      </p>
     </template>
   </section>
 </template>
@@ -140,8 +166,17 @@ watch(configured, async (isConfigured) => {
   font-size: 0.68rem;
   padding: 0.1rem 0.4rem;
   border-radius: 999px;
+  border: 1px solid transparent;
   background: var(--surface-raised, rgba(255, 255, 255, 0.06));
+  color: inherit;
   opacity: 0.8;
+  cursor: pointer;
+}
+
+.heartrate-state.live {
+  border-color: var(--color-success, #4ade80);
+  color: var(--color-success, #4ade80);
+  opacity: 1;
 }
 
 .heartrate-readout {
@@ -164,8 +199,12 @@ watch(configured, async (isConfigured) => {
 }
 
 .heartrate-sparkline {
-  height: 96px;
-  min-height: 96px;
+  height: 150px;
+  min-height: 150px;
+  /* The canvas paints its own background; a border here would draw a second
+     box inside the card. */
+  border-radius: 6px;
+  overflow: hidden;
 }
 
 .heartrate-window {

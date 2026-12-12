@@ -52,14 +52,9 @@ function linksBreakdown(panel: PanelInfo): string {
     </div>
 
     <div class="dashboard-grid">
-      <!-- Left: your own vitals -->
-      <div class="dashboard-column dashboard-column-narrow">
-        <DashboardHeartRate />
-      </div>
-
-      <!-- Right: panels -->
+      <!-- Left: panels -->
       <div class="dashboard-column">
-        <div class="card dashboard-panels">
+        <div class="dashboard-panels">
           <h3>Panels</h3>
           <div class="panels-grid">
             <p v-if="!isAuthenticated || !isConnected" class="panels-loading">
@@ -114,6 +109,11 @@ function linksBreakdown(panel: PanelInfo): string {
           </div>
         </div>
       </div>
+
+      <!-- Right: your own vitals -->
+      <div class="dashboard-column dashboard-column-narrow">
+        <DashboardHeartRate />
+      </div>
     </div>
   </div>
 </template>
@@ -125,7 +125,7 @@ function linksBreakdown(panel: PanelInfo): string {
 
 .dashboard-grid {
   display: grid;
-  grid-template-columns: minmax(16rem, 20rem) 1fr;
+  grid-template-columns: 1fr minmax(16rem, 22rem);
   gap: 1rem;
   align-items: start;
 }
@@ -141,6 +141,13 @@ function linksBreakdown(panel: PanelInfo): string {
 }
 
 .dashboard-panels h3 {
+  margin: 0 0 0.6rem;
+  font-size: 0.9rem;
+}
+
+/* The panel cards are already bordered surfaces; wrapping them in a .card put
+   a box inside a box. The heading sits directly above the grid instead. */
+.dashboard-panels .panels-grid {
   margin-top: 0;
 }
 

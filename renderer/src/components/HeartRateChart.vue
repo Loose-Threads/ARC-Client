@@ -9,6 +9,17 @@ const props = defineProps<{
   avgBpm: number | null
   rangeFrom?: number | null
   rangeTo?: number | null
+  /**
+   * Compact rendering for the dashboard card.
+   *
+   * The full page has room for axis labels, a stats overlay and a 200px
+   * minimum height. Dropped into a narrow card that chrome collides with
+   * itself — the LIVE badge sat on top of the MAX stat and the x-axis labels
+   * ran under the caption. Compact mode trims the padding, hides the overlay
+   * (the card already shows the current BPM) and lets the caller own the
+   * height.
+   */
+  compact?: boolean
 }>()
 const emit = defineEmits<{
   pan: [offsetMs: number]
@@ -22,6 +33,8 @@ let dpr = 1
 let canvasW = 0
 let canvasH = 0
 const PADDING = { top: 16, right: 16, bottom: 36, left: 52 }
+/** Tighter padding for the compact dashboard card. */
+const PADDING_COMPACT = { top: 8, right: 8, bottom: 20, left: 34 }
 const crosshair = ref<{ x: number; y: number; time: number; value: number } | null>(null)
 const isDragging = ref(false)
 let dragStartX = 0
@@ -43,11 +56,12 @@ function cssVar(name: string, fallback: string): string {
   return resolved
 }
 function getPlotRect() {
+  const p = props.compact ? PADDING_COMPACT : PADDING
   return {
-    x: PADDING.left,
-    y: PADDING.top,
-    w: canvasW - PADDING.left - PADDING.right,
-    h: canvasH - PADDING.top - PADDING.bottom
+    x: p.left,
+    y: p.top,
+    w: canvasW - p.left - p.right,
+    h: canvasH - p.top - p.bottom
   }
 }
 function getLineColor() { return cssVar('--color-danger', '#f87171') }
@@ -126,7 +140,10 @@ function draw() {
   drawCrosshair(plot)
   drawYLabels(plot, minV, maxV)
   drawXLabels(plot, minT, maxT)
-  drawStatsOverlay()
+  // The compact card already shows the current BPM in its own readout, so the
+  // in-canvas overlay would only duplicate it — and at card width it collided
+  // with the LIVE badge.
+  if (!props.compact) drawStatsOverlay()
 }
 function drawGrid(plot: { x: number; y: number; w: number; h: number }, minT: number, maxT: number, minV: number, maxV: number) {
   if (!ctx) return
@@ -456,7 +473,7 @@ onUnmounted(() => {
 watch(() => [props.data, props.isLive, props.minBpm, props.maxBpm, props.avgBpm, props.rangeFrom, props.rangeTo], () => { scheduleDraw() }, { deep: false })
 </script>
 <template>
-  <div ref="containerRef" class="hr-chart-container">
+  <div ref="containerRef" class="hr-chart-container" :class="{ 'hr-chart-compact': compact }">
     <canvas
       ref="canvasRef"
       class="hr-chart-canvas"
@@ -466,7 +483,7 @@ watch(() => [props.data, props.isLive, props.minBpm, props.maxBpm, props.avgBpm,
       @mouseleave="handleMouseLeave"
       @wheel.prevent="handleWheel"
     />
-    <div v-if="isLive" class="hr-live-badge">
+    <div v-if="isLive && !compact" class="hr-live-badge">
       <span class="hr-live-dot" /> LIVE
     </div>
   </div>
@@ -479,6 +496,11 @@ watch(() => [props.data, props.isLive, props.minBpm, props.maxBpm, props.avgBpm,
   min-height: 200px;
   border-radius: 6px;
   overflow: hidden;
+}
+
+/* The compact card owns its own height; the 200px floor would overflow it. */
+.hr-chart-container.hr-chart-compact {
+  min-height: 0;
 }
 .hr-chart-canvas {
   display: block;
