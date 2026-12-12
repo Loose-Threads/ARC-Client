@@ -176,3 +176,48 @@ describe('renderer component templates', () => {
     );
   });
 });
+
+// Regression test for: "the panel moderating on the client is in the beta2
+// build or did it regress? i cannot see it anywhere".
+//
+// App.vue inlined the whole main view in its own template and only fell through
+// to <router-view> for every OTHER path. MainPage.vue was therefore dead code:
+// the dashboard, the heart-rate card and the visitor controls were all built,
+// committed, and never mounted.
+//
+// A page that nothing routes to is invisible in exactly the same way an unbound
+// template identifier is — the build passes, the tests pass, and the feature is
+// simply absent. This asserts the router is the only thing that renders a route.
+describe('renderer routing', () => {
+  const appPath = path.join(repoRoot, 'renderer', 'src', 'App.vue');
+  const routerPath = path.join(repoRoot, 'renderer', 'src', 'router.ts');
+
+  test('App.vue renders every route through the router', () => {
+    const source = fs.readFileSync(appPath, 'utf8');
+    assert.ok(
+      source.includes('<router-view'),
+      'App.vue must render a router-view'
+    );
+    assert.ok(
+      !/route\.path\s*===\s*['"]\/['"]/.test(source),
+      'App.vue must not special-case the root path — that inlines the main view and makes MainPage.vue dead code'
+    );
+  });
+
+  test('every page component is reachable from the router', () => {
+    const routerSource = fs.readFileSync(routerPath, 'utf8');
+    const routed = new Set(
+      [...routerSource.matchAll(/import\(['"]\.\/pages\/([^'"]+)['"]\)/g)].map((m) => m[1])
+    );
+    const pageFiles = fs
+      .readdirSync(pagesDir)
+      .filter((f) => f.endsWith('.vue'))
+      .map((f) => f);
+    const unrouted = pageFiles.filter((f) => !routed.has(f));
+    assert.deepEqual(
+      unrouted,
+      [],
+      `These pages exist but nothing routes to them, so they can never render:\n${unrouted.join('\n')}`
+    );
+  });
+});
