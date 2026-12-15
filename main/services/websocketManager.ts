@@ -632,9 +632,6 @@ class WebSocketManager {
             console.log('WebSocket received visitor-roster-update:', Array.isArray(visitors) ? visitors.length : 0, 'entries')
             this.emit('visitor-roster-update', data)
         })
-        this.socket.on('feedback-update', (data: unknown) => {
-            this.emit('feedback-update', data)
-        })
         this.socket.on('parameter-blocklist', (data: { patterns?: unknown[] }) => {
             console.log('WebSocket received parameter-blocklist:', data?.patterns?.length || 0, 'patterns')
             this.emit('parameter-blocklist', data)
@@ -873,9 +870,6 @@ class WebSocketManager {
             }
             const responseEvents: Record<string, string> = {
                 'submit-feedback': 'feedback-response',
-                'get-feedback-list': 'feedback-list-response',
-                'vote-feedback': 'vote-feedback-response',
-                'get-user-feedback-stats': 'user-feedback-stats-response',
                 'submit-crash-report': 'crash-report-response'
             }
             if (responseEvents[event]) {

@@ -8,6 +8,7 @@ import { useUpdater } from './composables/useUpdater'
 import { useVRChatAPI } from './composables/useVRChatAPI'
 import CrashReportModal from './components/CrashReportModal.vue'
 import FirstRunDataDirModal from './components/FirstRunDataDirModal.vue'
+import FeedbackBubble from './components/FeedbackBubble.vue'
 
 const route = useRoute()
 const extrasOpen = ref(false)
@@ -164,7 +165,6 @@ const routeViewId = computed(() => {
     '/oscgoesbrrr': 'oscgoesbrrr-view',
     '/autostatus': 'auto-status-view',
     '/vrchat-api': 'vrchatapi-view',
-    '/feedback': 'arcfeedback-view',
     '/chatbox': 'chatbox-view',
     '/calendar': 'calendar-view',
     '/openshock': 'openshock-view',
@@ -257,7 +257,6 @@ async function handlePasswordInput() {
           </button>
           <div class="tree-content" :class="{ expanded: extrasOpen }">
             <div class="tree-items">
-              <router-link to="/feedback" class="tree-child" :class="{ active: isActive('/feedback') }">ARC Feedback</router-link>
               <router-link to="/arclink" class="tree-child" :class="{ active: isActive('/arclink') }">ARC Link</router-link>
               <router-link to="/chatbox" class="tree-child" :class="{ active: isActive('/chatbox') }">Chatbox</router-link>
               <router-link to="/hyperate" class="tree-child" :class="{ active: isActive('/hyperate') }">Hyperate</router-link>
@@ -325,6 +324,7 @@ async function handlePasswordInput() {
       </div>
 
       <div class="sidebar-section sidebar-footer">
+        <FeedbackBubble />
         <span class="sidebar-version">v{{ clientVersion || '—' }}</span>
       </div>
     </div>
@@ -403,7 +403,10 @@ async function handlePasswordInput() {
 .sidebar-footer {
   margin-top: auto;
   padding-top: 8px;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 
 .sidebar-version {

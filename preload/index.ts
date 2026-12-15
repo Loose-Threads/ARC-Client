@@ -236,9 +236,6 @@ const api = {
   checkVRChatLink: () => ipcRenderer.invoke('check-vrchat-link'),
   // Feedback API
   sendFeedback: (feedbackData: any) => ipcRenderer.invoke('send-feedback', feedbackData),
-  getFeedbackList: () => ipcRenderer.invoke('get-feedback-list'),
-  voteFeedback: (feedbackId: string) => ipcRenderer.invoke('vote-feedback', feedbackId),
-  getUserFeedbackStats: () => ipcRenderer.invoke('get-user-feedback-stats'),
   getClientVersion: () => ipcRenderer.invoke('get-client-version'),
   // Debug/Diagnostics API
   getDebugStats: () => ipcRenderer.invoke('get-debug-stats'),
@@ -288,7 +285,6 @@ const api = {
   onAutoStatusUpdate: (callback: (data: any) => void) => on('autostatus-update', callback),
   onNotificationsStatus: (callback: (data: any) => void) => on('notifications-status', callback),
   onNotificationsNotification: (callback: (data: any) => void) => on('notifications-notification', callback),
-  onFeedbackUpdate: (callback: (data: any) => void) => on('feedback-update', callback),
   onVRChatPipelineEvent: (callback: (data: any) => void) => on('vrchatapi-pipeline-event', callback),
   onSplashProgress: (callback: (data: any) => void) => on('splash-progress', callback),
   onNoticeBanner: (callback: (data: any) => void) => on('notice-banner', callback),

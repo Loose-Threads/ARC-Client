@@ -426,10 +426,6 @@ function initWebSocket() {
       sendToRenderer('websocket-visitor-roster-update', data)
       notificationService?.handleVisitorRosterUpdate(data?.visitors)
     })
-    wsManager.on('feedback-update', (data: any) => {
-      sendToRenderer('feedback-update', data)
-      debug.info(`Feedback update received: ${data.action} for feedback ${data.feedbackId || 'unknown'}`)
-    })
     // Handle server-managed parameter blocklist
     wsManager.on('parameter-blocklist', (data: any) => {
       if (oscQueryService && data && Array.isArray(data.patterns)) {
@@ -1290,7 +1286,7 @@ ipcMain.handle('send-feedback', async (_event, feedbackData: any) => {
     if (!wsManager || !wsManager.isConnected) {
       throw new Error('Not connected to ARC WebSocket server')
     }
-    debug.info(`Submitting feedback: ${feedbackData.type} - ${feedbackData.title}`)
+    debug.info(`Submitting feedback: ${feedbackData.category || 'uncategorised'}`)
     const response = await wsManager.sendMessage('submit-feedback', feedbackData)
     debug.info(`Feedback submitted successfully`)
     return response
@@ -1322,44 +1318,6 @@ ipcMain.handle('crash-report:submit', async () => {
     return response
   } catch (error: any) {
     debug.error(`Failed to submit crash report: ${error.message}`)
-    throw error
-  }
-})
-ipcMain.handle('get-feedback-list', async () => {
-  try {
-    if (!wsManager || !wsManager.isConnected) {
-      throw new Error('Not connected to ARC WebSocket server')
-    }
-    const response = await wsManager.sendMessage('get-feedback-list', {})
-    return response.feedbackList || []
-  } catch (error: any) {
-    debug.error(`Failed to get feedback list: ${error.message}`)
-    throw error
-  }
-})
-ipcMain.handle('vote-feedback', async (_event, feedbackId: string) => {
-  try {
-    if (!wsManager || !wsManager.isConnected) {
-      throw new Error('Not connected to ARC WebSocket server')
-    }
-    debug.info(`Voting on feedback: ${feedbackId}`)
-    const response = await wsManager.sendMessage('vote-feedback', { feedbackId })
-    debug.info(`Vote submitted successfully`)
-    return response
-  } catch (error: any) {
-    debug.error(`Failed to vote on feedback: ${error.message}`)
-    throw error
-  }
-})
-ipcMain.handle('get-user-feedback-stats', async () => {
-  try {
-    if (!wsManager || !wsManager.isConnected) {
-      throw new Error('Not connected to ARC WebSocket server')
-    }
-    const response = await wsManager.sendMessage('get-user-feedback-stats', {})
-    return response.stats || { total: 0, feature: 0, bug: 0, improvement: 0, other: 0 }
-  } catch (error: any) {
-    debug.error(`Failed to get user feedback stats: ${error.message}`)
     throw error
   }
 })
