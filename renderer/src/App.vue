@@ -220,6 +220,7 @@ async function handlePasswordInput() {
           <h3>Connection Status</h3>
           <div class="sidebar-actions">
             <button class="snow-toggle" :class="{ disabled: !snowEnabled }" type="button" title="Toggle Snow Overlay" @click="toggleSnow()">❄️</button>
+            <FeedbackBubble />
           </div>
         </div>
         <div class="runtime-timer runtime-center">
@@ -324,7 +325,6 @@ async function handlePasswordInput() {
       </div>
 
       <div class="sidebar-section sidebar-footer">
-        <FeedbackBubble />
         <span class="sidebar-version">v{{ clientVersion || '—' }}</span>
       </div>
     </div>
@@ -403,10 +403,7 @@ async function handlePasswordInput() {
 .sidebar-footer {
   margin-top: auto;
   padding-top: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
+  text-align: center;
 }
 
 .sidebar-version {

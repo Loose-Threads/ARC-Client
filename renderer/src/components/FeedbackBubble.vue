@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useServerConnection } from '../composables/useServerConnection'
 
 type FeedbackCategory = 'bug' | 'feature' | 'improvement' | 'other' | null
@@ -23,6 +23,9 @@ const submitting = ref(false)
 const status = ref('')
 const statusTone = ref<'idle' | 'success' | 'error'>('idle')
 const root = ref<HTMLElement | null>(null)
+const button = ref<HTMLElement | null>(null)
+const panel = ref<HTMLElement | null>(null)
+const panelStyle = ref<Record<string, string>>({})
 
 const signedInName = computed(() => currentUser.value?.username ?? '')
 const canSubmit = computed(() => issue.value.trim().length > 0 && !submitting.value)
@@ -35,11 +38,34 @@ watch(useMyName, (value) => {
   if (value) name.value = ''
 })
 
-function toggle() {
+function positionPanel() {
+  const rect = button.value?.getBoundingClientRect()
+  if (!rect) return
+  const width = Math.min(300, window.innerWidth - 32)
+  const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8)
+  const panelHeight = panel.value?.offsetHeight ?? 0
+  const spaceBelow = window.innerHeight - rect.bottom - 8
+  const openAbove = panelHeight > 0 && spaceBelow < panelHeight && rect.top - 8 > spaceBelow
+  let top = openAbove ? Math.max(8, rect.top - 8 - panelHeight) : rect.bottom + 8
+  if (panelHeight > 0 && top + panelHeight > window.innerHeight - 8) {
+    top = Math.max(8, window.innerHeight - panelHeight - 8)
+  }
+  panelStyle.value = {
+    position: 'fixed',
+    top: `${Math.round(top)}px`,
+    left: `${Math.round(left)}px`,
+    width: `${width}px`
+  }
+}
+
+async function toggle() {
   open.value = !open.value
   if (open.value) {
     status.value = ''
     statusTone.value = 'idle'
+    positionPanel()
+    await nextTick()
+    positionPanel()
   }
 }
 
@@ -91,21 +117,33 @@ async function submit() {
   }
 }
 
+function onResize() {
+  if (open.value) positionPanel()
+}
+
+function onScroll() {
+  if (open.value) positionPanel()
+}
+
 onMounted(() => {
   document.addEventListener('keydown', onKeydown)
   document.addEventListener('mousedown', onDocumentClick)
+  window.addEventListener('resize', onResize)
+  window.addEventListener('scroll', onScroll, true)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown)
   document.removeEventListener('mousedown', onDocumentClick)
+  window.removeEventListener('resize', onResize)
+  window.removeEventListener('scroll', onScroll, true)
 })
 </script>
 
 <template>
   <div ref="root" class="feedback-bubble">
     <transition name="feedback-pop">
-      <div v-if="open" class="feedback-bubble__panel" role="dialog" aria-label="Send feedback">
+      <div v-if="open" ref="panel" class="feedback-bubble__panel" :style="panelStyle" role="dialog" aria-label="Send feedback">
         <div class="feedback-bubble__head">
           <span class="feedback-bubble__title">Send feedback</span>
           <button type="button" class="feedback-bubble__close" aria-label="Close feedback" @click="close">×</button>
@@ -166,6 +204,7 @@ onBeforeUnmount(() => {
     </transition>
 
     <button
+      ref="button"
       type="button"
       class="feedback-bubble__button"
       :aria-label="open ? 'Close feedback' : 'Send feedback'"
@@ -173,7 +212,7 @@ onBeforeUnmount(() => {
       :title="open ? 'Close feedback' : 'Send feedback'"
       @click="toggle"
     >
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
       </svg>
     </button>
@@ -191,8 +230,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border: 0;
   border-radius: 50%;
   background: rgba(35, 35, 35, 0.9);
@@ -213,10 +252,6 @@ onBeforeUnmount(() => {
 }
 
 .feedback-bubble__panel {
-  position: absolute;
-  bottom: calc(100% + 10px);
-  left: 0;
-  width: min(300px, calc(100vw - 32px));
   padding: 12px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
@@ -226,7 +261,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  z-index: 1000;
+  z-index: 10000;
 }
 
 .feedback-bubble__head {
