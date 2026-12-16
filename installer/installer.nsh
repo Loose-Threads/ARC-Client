@@ -34,3 +34,37 @@
   !insertmacro setInstallModePerUser
   Abort
 !macroend
+
+; Start the client automatically instead of asking.
+;
+; electron-builder's default finish page renders a "Run ARC-OSC Client" checkbox
+; that the user has to tick. After an update that is pure friction: they already
+; clicked "Download and install", the install has finished, and the only thing
+; left is the app they were using a moment ago. This replaces the finish page
+; with one that launches on leave, so the flow is install -> app, no prompt.
+;
+; Defining customFinishPage suppresses electron-builder's own StartApp function
+; and its MUI_FINISHPAGE_RUN checkbox, so both are recreated here. The launch
+; itself still goes through StdUtils.ExecShellAsUser so the app starts as the
+; logged-in user rather than elevated — the installer may be running with
+; elevation, and an elevated client cannot talk to the user's VRChat.
+;
+; The silent path (auto-update) never reaches this page; installSection.nsh
+; launches the app itself when ${isForceRun} and ${Silent} are both set.
+!macro customFinishPage
+  Function StartApp
+    ${if} ${isUpdated}
+      StrCpy $1 "--updated"
+    ${else}
+      StrCpy $1 ""
+    ${endif}
+    ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
+  FunctionEnd
+
+  Function FinishPageLeave
+    Call StartApp
+  FunctionEnd
+
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE FinishPageLeave
+  !insertmacro MUI_PAGE_FINISH
+!macroend
