@@ -1988,14 +1988,11 @@ body {
     border-radius: var(--radius-md);
     padding: var(--space-5);
     box-shadow: var(--shadow-sm);
-    transition: transform var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-base);
 }
 
-.panel-card:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-md);
-}
-
+/* No hover state. A panel card is a container, not a control — it is not
+   clickable, so lifting it on hover promised an interaction that does not
+   exist. */
 .panel-card-header {
     display: flex;
     justify-content: space-between;
