@@ -193,6 +193,11 @@ const api = {
   autoStatusUpdateSchedule: (entryId: string, updates: any) => ipcRenderer.invoke('autostatus-update-schedule', entryId, updates),
   autoStatusDeleteSchedule: (entryId: string) => ipcRenderer.invoke('autostatus-delete-schedule', entryId),
   autoStatusUpdateSettings: (settings: any) => ipcRenderer.invoke('autostatus-update-settings', settings),
+  // Auto-Inviter API
+  autoInviterGetStatus: () => ipcRenderer.invoke('autoinviter-get-status'),
+  autoInviterGetLocation: () => ipcRenderer.invoke('autoinviter-get-location'),
+  autoInviterUpdateConfig: (patch: any) => ipcRenderer.invoke('autoinviter-update-config', patch),
+  autoInviterClearLog: () => ipcRenderer.invoke('autoinviter-clear-log'),
   // Calendar API
   calendarFetch: () => ipcRenderer.invoke('calendar-fetch'),
   calendarGetStatus: () => ipcRenderer.invoke('calendar-get-status'),
@@ -283,6 +288,7 @@ const api = {
   onWhisperLevel: (callback: (level: number) => void) => on('whisper-level', callback),
   onOgbStatusUpdate: (callback: (data: any) => void) => on('ogb-status-update', callback),
   onAutoStatusUpdate: (callback: (data: any) => void) => on('autostatus-update', callback),
+  onAutoInviterUpdate: (callback: (data: any) => void) => on('autoinviter-update', callback),
   onNotificationsStatus: (callback: (data: any) => void) => on('notifications-status', callback),
   onNotificationsNotification: (callback: (data: any) => void) => on('notifications-notification', callback),
   onVRChatPipelineEvent: (callback: (data: any) => void) => on('vrchatapi-pipeline-event', callback),

@@ -250,6 +250,14 @@ class VRChatAPIContainer {
   }
 
   /**
+   * The signed-in user's own VRChat id, or null when not signed in.
+   * Used to ignore notifications that name the local user as their sender.
+   */
+  getCurrentUserId(): string | null {
+    return this.currentUser?.id ?? null
+  }
+
+  /**
    * Authenticates with username and password.
    * @returns {Object} Result with success status, user data, or 2FA requirements
    */
@@ -638,6 +646,26 @@ class VRChatAPIContainer {
         this.onPipelineEvent('user-update', {
           ...data,
           user: normalizedUser
+        })
+      }
+    })
+
+    // Listen for our own location changes. `user-location` names the user who
+    // moved; only our own id matters here. VRChat sends the same event for
+    // friends, so filtering is what keeps the auto-inviter's location current
+    // without a second request to the API.
+    this.apiClient.on('user-location', (data: any) => {
+      if (!data || !this.currentUser || data.userId !== this.currentUser.id) return
+      const content = data.content ?? data
+      const location = typeof content.location === 'string' ? content.location : null
+      if (!location) return
+      this.currentUser = { ...this.currentUser, location } as VRCUser
+      if (this.onPipelineEvent) {
+        this.onPipelineEvent('user-location', {
+          location,
+          travelingToLocation: typeof content.travelingToLocation === 'string' ? content.travelingToLocation : null,
+          worldId: typeof content.worldId === 'string' ? content.worldId : null,
+          worldName: null
         })
       }
     })

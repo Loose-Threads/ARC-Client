@@ -19,6 +19,8 @@ import OSCLeashAddon from './containers/oscleash/oscleash'
 import VRChatAPIContainer from './containers/vrchat-api/vrchat-api'
 import OscGoesBrrrAddon from './containers/oscgoesbrrr/oscgoesbrrr'
 import AutoStatusContainer from './containers/autostatus/autostatus'
+import AutoInviterContainer from './containers/auto-inviter/auto-inviter'
+import vrchatLocation from './services/vrchatLocation'
 import NotificationService from './containers/notifications/notificationService'
 import Calendar from './containers/calendar/calendar'
 import OpenShock from './containers/openshock/openshock'
@@ -41,6 +43,7 @@ let oscLeashAddon: any
 let vrchatApiContainer: any
 let oscGoesBrrrAddon: any
 let autoStatusContainer: any
+let autoInviterContainer: any
 let notificationService: NotificationService | null = null
 let calendarContainer: any
 let openShockContainer: any
@@ -2406,6 +2409,22 @@ ipcMain.handle('autostatus-update-settings', async (_event, settings: any) => {
   if (!autoStatusContainer) return { success: false, error: 'Not initialized' }
   return autoStatusContainer.updateSettings(settings)
 })
+// Auto-Inviter IPC handlers
+ipcMain.handle('autoinviter-get-status', async () => {
+  if (!autoInviterContainer) return { initialized: false, config: {}, log: [] }
+  return autoInviterContainer.getStatus()
+})
+ipcMain.handle('autoinviter-get-location', async () => {
+  return vrchatLocation.get()
+})
+ipcMain.handle('autoinviter-update-config', async (_event, patch: any) => {
+  if (!autoInviterContainer) return { success: false, error: 'Not initialized' }
+  return autoInviterContainer.updateConfig(patch)
+})
+ipcMain.handle('autoinviter-clear-log', async () => {
+  if (!autoInviterContainer) return { success: false, error: 'Not initialized' }
+  return autoInviterContainer.clearLog()
+})
 // Calendar IPC handlers
 ipcMain.handle('calendar-fetch', async () => {
   if (!calendarContainer) return { success: false, error: 'Not initialized' }
@@ -2714,6 +2733,7 @@ app.whenReady().then(async () => {
   vrchatApiContainer = new VRChatAPIContainer()
   oscGoesBrrrAddon = new OscGoesBrrrAddon()
   autoStatusContainer = new AutoStatusContainer()
+  autoInviterContainer = new AutoInviterContainer()
   // Expose the auto-status container as a global handle so the
   // location tracker (lazy-loaded inside the autostatus module) can
   // reach it without a circular import. Used by the clientInfo
@@ -2825,6 +2845,19 @@ app.whenReady().then(async () => {
     }
   })
   autoStatusContainer.start(vrchatApiContainer)
+  // Set up Auto-Inviter callbacks and start
+  autoInviterContainer.setUpdateCallback((status: any) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('autoinviter-update', status)
+    }
+  })
+  autoInviterContainer.attach(vrchatApiContainer)
+  vrchatLocation.setChangeCallback(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('autoinviter-update', autoInviterContainer.getStatus())
+    }
+  })
+  vrchatLocation.start()
   // Set up notification status and log callbacks
   notificationService.setStatusChangeCallback((status) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -2842,6 +2875,15 @@ app.whenReady().then(async () => {
       autoStatusContainer.handleExternalStatusChange(
         data.user.status || null,
         data.user.statusDescription || null
+      )
+    }
+    if (event === 'notification' && data) {
+      void autoInviterContainer?.handleNotification(data)
+    }
+    if (event === 'user-location' && data) {
+      vrchatLocation.applyPipelineLocation(
+        data.travelingToLocation || data.location || null,
+        data.worldName ?? null
       )
     }
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -3216,6 +3258,16 @@ function cleanup(source = 'unknown') {
   } catch (error: any) {
     debug.error(`Error stopping ARCLink container: ${error.message}`)
     arcLinkContainer = null
+  }
+  try {
+    vrchatLocation.stop()
+    if (autoInviterContainer) {
+      autoInviterContainer.close()
+      autoInviterContainer = null
+    }
+  } catch (error: any) {
+    debug.error(`Error stopping Auto-Inviter container: ${error.message}`)
+    autoInviterContainer = null
   }
   // Remove the globalThis hook for the auto-status container.
   // The container itself is already nulled above; this removes the

@@ -143,6 +143,18 @@ interface AutoStatusConfig {
   [key: string]: unknown
 }
 
+interface AutoInviterConfig {
+  enabled: boolean
+  onInviteRequest: 'off' | 'invite' | 'decline'
+  onInvite: 'off' | 'decline'
+  listMode: 'everyone' | 'whitelist' | 'blacklist'
+  playerIds: string[]
+  onlyWhenJoinMe: boolean
+  requireConfirmedLocation: boolean
+  cooldownSeconds: number
+  [key: string]: unknown
+}
+
 export interface NotificationTargetConfig {
   enabled: boolean
   port: number
@@ -184,6 +196,7 @@ interface AppConfig {
   vrchatapi: VRChatAPIConfig
   oscgoesbrrr: OscGoesbrrrConfig
   autostatus: AutoStatusConfig
+  autoinviter: AutoInviterConfig
   notifications: NotificationsConfig
   /**
    * Per-callsign visitor notification opt-in.
@@ -315,6 +328,17 @@ class ConfigManager {
           returnToInitial: false,
           prioritySource: 'schedule'
         }
+      },
+      // Auto-Inviter configuration
+      autoinviter: {
+        enabled: false,
+        onInviteRequest: 'invite',
+        onInvite: 'off',
+        listMode: 'everyone',
+        playerIds: [],
+        onlyWhenJoinMe: false,
+        requireConfirmedLocation: true,
+        cooldownSeconds: 60
       },
       notifications: {
         sources: {
@@ -831,6 +855,25 @@ class ConfigManager {
     debug.info('AutoStatus config updated in configuration manager')
     return this.saveConfig()
   }
+
+  getAutoInviterConfig(): AutoInviterConfig {
+    if (!this.config.autoinviter) {
+      this.config.autoinviter = JSON.parse(
+        JSON.stringify(this.defaultConfig.autoinviter)
+      ) as AutoInviterConfig
+    }
+    return JSON.parse(JSON.stringify(this.config.autoinviter)) as AutoInviterConfig
+  }
+
+  updateAutoInviterConfig(patch: Partial<AutoInviterConfig>): boolean {
+    this.config.autoinviter = {
+      ...this.getAutoInviterConfig(),
+      ...patch
+    }
+    debug.info('Auto-Inviter config updated in configuration manager')
+    return this.saveConfig()
+  }
+
   getNotificationsConfig(): NotificationsConfig {
     const stored = (this.config.notifications || {}) as Partial<NotificationsConfig>
     const defaults = this.defaultConfig.notifications
