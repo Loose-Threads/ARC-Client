@@ -39,7 +39,8 @@ const {
   banVisitor,
   setNotify,
   submitFeedback,
-  loading
+  loading,
+  hasLoaded
 } = useVisitorRoster()
 
 const expanded = ref(false)
@@ -202,7 +203,7 @@ async function onNotifyToggle(event: Event): Promise<void> {
         >History ({{ historyCount }})</button>
       </div>
 
-      <p v-if="loading && liveCount === 0" class="panel-visitors-empty">Loading…</p>
+      <p v-if="!hasLoaded && loading" class="panel-visitors-empty">Loading…</p>
       <p v-else-if="liveCount === 0" class="panel-visitors-empty">Nobody is connected right now.</p>
 
       <ul v-else class="visitor-rows">

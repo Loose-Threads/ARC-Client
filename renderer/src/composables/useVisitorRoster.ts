@@ -96,6 +96,21 @@ const banLimits = ref<VisitorBanLimits>({ maxHours: 1, defaultHours: 1 })
 /** Panel id → whether new connections on that panel raise a notification. */
 const notifyMap = ref<Record<string, boolean>>({})
 const loading = ref(false)
+/**
+ * Whether a roster has ever been received.
+ *
+ * `loading` used to be set on EVERY refresh, including the 2-second poll, so a
+ * panel with no visitors alternated between "Nobody is connected right now."
+ * and "Loading…" for the whole time it was open. The empty state is a real
+ * answer, not a pending one — once the server has told us the roster, the panel
+ * should sit on that answer and only change when the answer changes.
+ *
+ * So `loading` now means "the first load has not finished yet". Background
+ * polls never touch it.
+ */
+const hasLoaded = ref(false)
+/** Guards against overlapping polls applying their responses out of order. */
+let refreshInFlight = false
 const lastError = ref<string | null>(null)
 /** Callsigns with an in-flight action, so buttons disable individually. */
 const pending = ref<Set<string>>(new Set())
@@ -198,13 +213,22 @@ export function useVisitorRoster() {
   }
 
   async function refresh(): Promise<void> {
-    loading.value = true
+    // A poll that lands while the previous one is still in flight would let two
+    // responses race: the older one can resolve last and overwrite the newer
+    // roster with stale data. Skipping is correct here — the next tick is two
+    // seconds away and the push channel covers anything urgent.
+    if (refreshInFlight) return
+    refreshInFlight = true
+    // Only the first load shows a pending state. A background poll must not
+    // blank out an answer the server already gave us.
+    if (!hasLoaded.value) loading.value = true
     try {
       const result = await api.getVisitorRoster()
       if (result?.success && Array.isArray(result.visitors)) {
         visitors.value = result.visitors as VisitorEntry[]
         applyServerTime(result.serverTime)
         lastError.value = null
+        hasLoaded.value = true
       } else if (result?.error) {
         lastError.value = String(result.error)
       }
@@ -230,6 +254,7 @@ export function useVisitorRoster() {
       debugLog(`Visitor roster refresh failed: ${lastError.value}`, 'error')
     } finally {
       loading.value = false
+      refreshInFlight = false
     }
   }
 
@@ -423,6 +448,7 @@ export function useVisitorRoster() {
     banLimits,
     notifyMap,
     loading,
+    hasLoaded,
     lastError,
     isNotifyEnabled,
     isPending,
