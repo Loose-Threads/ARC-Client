@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useServerConnection } from '../composables/useServerConnection'
 
 type FeedbackCategory = 'bug' | 'feature' | 'improvement' | 'other' | null
@@ -13,6 +14,7 @@ const CATEGORY_OPTIONS: Array<{ value: FeedbackCategory; label: string }> = [
 ]
 
 const { isAuthenticated, isConnected, currentUser } = useServerConnection()
+const route = useRoute()
 
 const open = ref(false)
 const name = ref('')
@@ -95,7 +97,8 @@ async function submit() {
     const result = await window.electronAPI.sendFeedback({
       name: effectiveName.value || null,
       issue: issue.value.trim(),
-      category: category.value
+      category: category.value,
+      page: typeof route.name === 'string' ? route.name : null
     })
     if (result?.success === false) {
       throw new Error(result.error || 'Could not send feedback')
