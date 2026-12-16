@@ -814,15 +814,86 @@ body {
     color: var(--text-tertiary);
 }
 
-/* Release bodies are markdown. Rendered as plain text on purpose — the
-   client has no markdown parser and injecting GitHub's HTML would need
-   sanitising for no benefit. Preserving line breaks is enough to read them. */
+/* Release bodies are markdown, rendered by MarkdownBlock into real elements.
+   The parser emits a node tree rather than HTML, so these styles are the only
+   thing that decides how a note looks — there is no v-html anywhere. */
 .patch-notes-text {
-    margin: 0;
     font-size: 0.88em;
     color: var(--text-secondary);
-    white-space: pre-wrap;
     word-break: break-word;
+}
+
+.patch-notes-text .md-heading {
+    margin: var(--space-2) 0 var(--space-1);
+    font-size: 0.95em;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.patch-notes-text .md-heading:first-child {
+    margin-top: 0;
+}
+
+.patch-notes-text .md-paragraph {
+    margin: 0 0 var(--space-1);
+    line-height: 1.5;
+}
+
+.patch-notes-text .md-paragraph:last-child {
+    margin-bottom: 0;
+}
+
+.patch-notes-text .md-list {
+    margin: 0 0 var(--space-1);
+    padding-left: 1.25em;
+    line-height: 1.5;
+}
+
+.patch-notes-text .md-list:last-child {
+    margin-bottom: 0;
+}
+
+.patch-notes-text .md-list li {
+    margin-bottom: 0.15em;
+}
+
+.patch-notes-text .md-code {
+    padding: 0.1em 0.3em;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.92em;
+}
+
+.patch-notes-text .md-pre {
+    margin: 0 0 var(--space-1);
+    padding: var(--space-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    overflow-x: auto;
+}
+
+.patch-notes-text .md-pre code {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.9em;
+}
+
+.patch-notes-text .md-link {
+    color: var(--accent);
+    text-decoration: underline;
+}
+
+.patch-notes-text .md-quote {
+    margin: 0 0 var(--space-1);
+    padding-left: var(--space-2);
+    border-left: 2px solid var(--border-subtle, var(--surface-2));
+    color: var(--text-tertiary);
+}
+
+.patch-notes-text .md-rule {
+    margin: var(--space-2) 0;
+    border: 0;
+    border-top: 1px solid var(--border-subtle, var(--surface-2));
 }
 
 .patch-notes-muted {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Logic lives in the sibling SettingsPage.ts factory — keep this block thin.
 import { createSettingsPageState } from './SettingsPage'
+import MarkdownBlock from '../components/MarkdownBlock.vue'
 const {
   serverUrl,
   activeServer,
@@ -263,7 +264,7 @@ const {
                   {{ formatReleaseDate(release.publishedAt) }}
                 </span>
               </div>
-              <p v-if="release.notes" class="patch-notes-text">{{ release.notes }}</p>
+              <MarkdownBlock v-if="release.notes" :source="release.notes" class="patch-notes-text" />
               <p v-else class="patch-notes-muted">No notes were published for this release.</p>
             </li>
           </ol>
