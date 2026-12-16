@@ -45,7 +45,8 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test:visitornotify": "node --test tests/test-visitor-notify.cjs",
     "test:markdown": "node --test tests/test-markdown.cjs",
-    "test:visitorroster": "node --test tests/test-visitor-roster-loading.cjs"
+    "test:visitorroster": "node --test tests/test-visitor-roster-loading.cjs",
+    "test:autoinviter": "node --test tests/test-auto-inviter.cjs"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
