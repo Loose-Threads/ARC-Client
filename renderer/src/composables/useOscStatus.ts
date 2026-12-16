@@ -54,6 +54,23 @@ function _startCooldownTimer() {
 }
 let oscStatusInitialized = false
 let oscStatusInitPromise: Promise<void> | null = null
+/**
+ * IPC listeners registered by `initialize()`.
+ *
+ * Module scope, not per-caller: `initialize()` runs once for the whole app, so
+ * the teardown in `onUnmounted` must refer to the same array the registration
+ * wrote to. As a local it was captured by whichever component happened to mount
+ * first, and that component's unmount silently killed the listeners for
+ * everyone else.
+ */
+let unsubscribers: Array<() => void> = []
+/**
+ * How many components are currently using this composable.
+ *
+ * The OSC page and the Settings diagnostics card can both be alive, and the
+ * listeners are shared. Only the last one to unmount may tear them down.
+ */
+let consumers = 0
 
 function applyOscStatus(status: any) {
   const isListening = Boolean(status?.enabled ?? status?.isListening)
@@ -277,7 +294,6 @@ export function useOscStatus() {
       oscEnabled.value = false
     }
   }
-  let unsubscribers: Array<() => void> = []
   async function initialize() {
     if (oscStatusInitialized) return
     if (oscStatusInitPromise) return oscStatusInitPromise
@@ -291,6 +307,14 @@ export function useOscStatus() {
       await refreshDiscoveredVrchat()
       const status = await api.getOscStatus()
       applyOscStatus(status)
+      // The listeners are MODULE state, not per-caller state. `initialize()` is
+      // guarded by the module-level `oscStatusInitialized`, so only the first
+      // caller ever reaches this block — but `unsubscribers` used to be a local
+      // of that first caller. When that component unmounted it tore the
+      // listeners down, and every later caller skipped re-registering them
+      // because the guard was already set. The result was a page that rendered
+      // once and then never updated again. Keeping the array at module scope
+      // means the teardown and the registration always refer to the same list.
       unsubscribers = [
         api.onOscServerStatus(handleOscServerStatus),
         api.onOscQueryStatus((data: any) => {
@@ -329,12 +353,21 @@ export function useOscStatus() {
   }
 
   onMounted(async () => {
+    consumers += 1
     await initialize()
   })
 
   onUnmounted(() => {
+    // Only the last consumer may tear the shared listeners down. With the
+    // toggle now reachable from Settings as well as the OSC page, two
+    // components can be alive at once and the first to unmount must not
+    // silence the other.
+    consumers = Math.max(0, consumers - 1)
+    if (consumers > 0) return
     for (const unsubscribe of unsubscribers) unsubscribe()
     unsubscribers = []
+    oscStatusInitialized = false
+    oscStatusInitPromise = null
     if (cooldownInterval) {
       clearInterval(cooldownInterval)
       cooldownInterval = null

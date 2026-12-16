@@ -17,6 +17,9 @@ const {
   handleUpdateApplicationSettings,
   loadDebugStats,
   loadMemoryStats,
+  forcedOscMode,
+  forcedOscModeError,
+  setForcedOscMode,
   appearance,
   PRESET_OPTIONS,
   DENSITY_OPTIONS,
@@ -467,6 +470,25 @@ const {
       <div v-if="memoryStats" class="stats-box">
         <h4>Memory Stats</h4>
         <pre>{{ JSON.stringify(memoryStats, null, 2) }}</pre>
+      </div>
+
+      <div class="form-group diagnostics-forced-osc">
+        <label class="toggle-inline" for="forced-osc-mode">
+          <input
+            id="forced-osc-mode"
+            type="checkbox"
+            :checked="forcedOscMode"
+            @change="setForcedOscMode(($event.target as HTMLInputElement).checked)"
+          />
+          <span>Forced OSC Mode — use direct VRChat ports (disable OSCQuery)</span>
+        </label>
+        <small class="diagnostics-hint">
+          Sends to VRChat on port 9000 and receives on the Legacy Incoming OSC Port
+          configured on the OSC page. OSCQuery discovery and advertisement are turned
+          off. This can conflict with other OSC apps that already hold the receive
+          port; ARC will refuse to enable if the port is taken.
+        </small>
+        <p v-if="forcedOscModeError" class="diagnostics-error">{{ forcedOscModeError }}</p>
       </div>
     </div>
   </div>
