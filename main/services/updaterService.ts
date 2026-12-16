@@ -54,6 +54,10 @@ export interface UpdaterStatus {
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 const INITIAL_CHECK_DELAY_MS = 10_000
 
+/** Matches the `publish` block in package.json. */
+const RELEASE_OWNER = 'Loose-Threads'
+const RELEASE_REPO = 'ARC-Client'
+
 type StatusListener = (status: UpdaterStatus) => void
 
 class UpdaterService {
@@ -148,6 +152,13 @@ class UpdaterService {
         message: null
       })
       debug.info(`[updater] update downloaded: ${info.version}`)
+      // Hand straight off to the installer. The user already expressed intent
+      // by clicking "Download update", so requiring a second click on a
+      // separate "Restart and install" button was a pointless extra step.
+      // `isSilent=true` runs the NSIS wizard's pages unattended; the wizard
+      // still appears for the brief extract/install pass, which is what keeps
+      // an unsigned build from looking like a drive-by install.
+      this.quitAndInstall(true)
     })
     autoUpdater.on('error', (err: Error) => {
       this.emit({
@@ -227,6 +238,75 @@ class UpdaterService {
     return null
   }
 
+  /**
+   * The release history, newest first.
+   *
+   * Fetched from the GitHub Releases API rather than from the update feed:
+   * `latest.yml` only ever describes the ONE pending release, so it cannot
+   * answer "what changed in the versions before this one". The user asked to
+   * see changes across versions, and that history only exists on the releases
+   * endpoint.
+   *
+   * Unauthenticated, so it is rate-limited by GitHub. A failure is returned as
+   * an empty list with an error string rather than thrown — the patch-notes
+   * view is informational and must never look like a broken updater.
+   */
+  async fetchReleaseHistory(limit = 20): Promise<{
+    success: boolean
+    releases: Array<{
+      version: string
+      name: string | null
+      publishedAt: string | null
+      prerelease: boolean
+      notes: string | null
+      url: string
+    }>
+    error?: string
+  }> {
+    try {
+      const res = await fetch(
+        `https://api.github.com/repos/${RELEASE_OWNER}/${RELEASE_REPO}/releases?per_page=${Math.min(Math.max(limit, 1), 50)}`,
+        {
+          headers: {
+            Accept: 'application/vnd.github+json',
+            'User-Agent': `ARC-OSC-Client/${app.getVersion()}`
+          }
+        }
+      )
+      if (!res.ok) {
+        debug.warn(`[updater] release history HTTP ${res.status}`)
+        return {
+          success: false,
+          releases: [],
+          error:
+            res.status === 403
+              ? 'GitHub is rate-limiting release lookups. Try again shortly.'
+              : `Could not load release notes (HTTP ${res.status}).`
+        }
+      }
+      const raw = (await res.json()) as any[]
+      const releases = raw
+        .filter((r) => r && !r.draft)
+        .map((r) => ({
+          version: String(r.tag_name ?? '').replace(/^v/i, ''),
+          name: typeof r.name === 'string' && r.name.trim() ? r.name : null,
+          publishedAt: typeof r.published_at === 'string' ? r.published_at : null,
+          prerelease: r.prerelease === true,
+          notes: typeof r.body === 'string' && r.body.trim() ? r.body : null,
+          url: String(r.html_url ?? '')
+        }))
+        .filter((r) => r.version)
+      return { success: true, releases }
+    } catch (err) {
+      debug.warn(`[updater] release history failed: ${(err as Error).message}`)
+      return {
+        success: false,
+        releases: [],
+        error: 'Could not reach GitHub. Check your connection and try again.'
+      }
+    }
+  }
+
   setChannel(channel: UpdateChannel): void {
     if (channel !== 'stable' && channel !== 'beta') return
     if (this.channel === channel) return
@@ -278,14 +358,17 @@ class UpdaterService {
    * shape SmartScreen and AV heuristics flag. The wizard also lets the user
    * keep their chosen install directory. `isForceRunAfter=true` relaunches
    * the app from the finish page so the user lands back in a working client.
+   *
+   * `silent` is used by the download-then-install handoff, where the user has
+   * already clicked once and a second wizard would be pure friction.
    */
-  quitAndInstall(): void {
+  quitAndInstall(silent = false): void {
     if (!app.isPackaged) return
     if (this.status.state !== 'downloaded') return
-    debug.info('[updater] quitting to install update')
+    debug.info(`[updater] quitting to install update (silent=${silent})`)
     setImmediate(() => {
       try {
-        autoUpdater.quitAndInstall(false, true)
+        autoUpdater.quitAndInstall(silent, true)
       } catch (err) {
         debug.error(`[updater] quitAndInstall failed: ${(err as Error).message}`)
       }

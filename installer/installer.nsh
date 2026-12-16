@@ -19,3 +19,18 @@
     StrCpy $INSTDIR "$LocalAppData\Programs\${APP_FILENAME}"
   ${EndIf}
 !macroend
+
+; Skip the "install for all users / just me" page.
+;
+; The build is per-user (`perMachine: false`), so that page only ever offered
+; one real choice and then continued — a static prompt that looked like a
+; decision but was not. `setInstallModePerUser` followed by `Abort` selects the
+; mode and cancels the page, so the wizard goes straight to the directory page.
+;
+; This is safe for existing installs: an upgrade reuses the path recorded in
+; the registry via multiUser.nsh before this macro runs, and `customInit` above
+; still collapses the legacy one-click wrapper folder.
+!macro customInstallMode
+  !insertmacro setInstallModePerUser
+  Abort
+!macroend

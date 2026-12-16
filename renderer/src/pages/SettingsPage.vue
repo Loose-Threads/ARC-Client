@@ -204,7 +204,7 @@ const {
           :disabled="updaterBusy"
           @click="downloadUpdate"
         >
-          Download update
+          Download and install
         </button>
         <button
           v-if="updaterStatus.state === 'downloaded'"
