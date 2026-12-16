@@ -1348,6 +1348,9 @@ ipcMain.handle('updater-open-release-notes', async (_event, url: string) => {
   await shell.openExternal(url)
   return true
 })
+ipcMain.handle('updater-release-history', async (_event, limit?: number) => {
+  return updaterService.fetchReleaseHistory(limit)
+})
 // ────────── Data directory ──────────
 ipcMain.handle('data-dir-get', () => {
   return resolvedDataDir

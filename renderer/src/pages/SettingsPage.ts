@@ -58,11 +58,15 @@ export function createSettingsPageState() {
     hasUpdate: updaterHasUpdate,
     canCheck: updaterCanCheck,
     progressLabel: updaterProgressLabel,
+    releaseHistory,
+    releaseHistoryLoading,
+    releaseHistoryError,
     checkForUpdates,
     downloadUpdate,
     installUpdate,
     setChannel: setUpdateChannel,
-    openReleaseNotes
+    openReleaseNotes,
+    loadReleaseHistory
   } = useUpdater()
   const {
     status: notificationsStatus,
@@ -115,6 +119,21 @@ export function createSettingsPageState() {
   }
   async function handleUpdateChannelChange(e: Event) {
     await setUpdateChannel((e.target as HTMLSelectElement).value as UpdateChannel)
+  }
+
+  /* ── Patch notes ──────────────────────────────────────────────
+     Collapsed by default and loaded lazily: the history is a GitHub API
+     call, so a user who never opens it should not pay for it on every
+     visit to Settings. */
+  const patchNotesOpen = ref(false)
+  async function togglePatchNotes() {
+    patchNotesOpen.value = !patchNotesOpen.value
+    if (patchNotesOpen.value) await loadReleaseHistory()
+  }
+  function formatReleaseDate(iso: string): string {
+    const when = new Date(iso)
+    if (Number.isNaN(when.getTime())) return ''
+    return when.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
   }
   watch(serverUrl, (value) => {
     customUrl.value = value
@@ -246,10 +265,17 @@ export function createSettingsPageState() {
     updaterHasUpdate,
     updaterCanCheck,
     updaterProgressLabel,
+    releaseHistory,
+    releaseHistoryLoading,
+    releaseHistoryError,
     checkForUpdates,
     downloadUpdate,
     installUpdate,
     openReleaseNotes,
+    loadReleaseHistory,
+    patchNotesOpen,
+    togglePatchNotes,
+    formatReleaseDate,
     handleUpdateChannelChange,
     /* Data directory */
     dataDir,

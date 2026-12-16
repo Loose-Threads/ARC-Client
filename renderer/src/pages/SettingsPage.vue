@@ -38,6 +38,13 @@ const {
   downloadUpdate,
   installUpdate,
   openReleaseNotes,
+  loadReleaseHistory,
+  patchNotesOpen,
+  togglePatchNotes,
+  formatReleaseDate,
+  releaseHistory,
+  releaseHistoryLoading,
+  releaseHistoryError,
   handleUpdateChannelChange,
   dataDir,
   dataDirBusy,
@@ -222,6 +229,45 @@ const {
         >
           Release notes
         </button>
+      </div>
+
+      <!-- Patch notes: what changed across versions, readable in the client. -->
+      <div class="patch-notes">
+        <button
+          class="patch-notes-toggle"
+          type="button"
+          :aria-expanded="patchNotesOpen"
+          @click="togglePatchNotes"
+        >
+          <span class="patch-notes-chevron" :class="{ open: patchNotesOpen }">›</span>
+          <span>What's new</span>
+          <span class="patch-notes-hint">changes across versions</span>
+        </button>
+
+        <div v-if="patchNotesOpen" class="patch-notes-body">
+          <p v-if="releaseHistoryLoading" class="patch-notes-muted">Loading release notes…</p>
+          <p v-else-if="releaseHistoryError" class="patch-notes-error">{{ releaseHistoryError }}</p>
+          <p v-else-if="releaseHistory.length === 0" class="patch-notes-muted">
+            No release notes available.
+          </p>
+          <ol v-else class="patch-notes-list">
+            <li v-for="release in releaseHistory" :key="release.version" class="patch-notes-entry">
+              <div class="patch-notes-head">
+                <span class="patch-notes-version">v{{ release.version }}</span>
+                <span v-if="release.prerelease" class="patch-notes-badge">beta</span>
+                <span
+                  v-if="release.version === updaterStatus.currentVersion"
+                  class="patch-notes-badge current"
+                >you are here</span>
+                <span v-if="release.publishedAt" class="patch-notes-date">
+                  {{ formatReleaseDate(release.publishedAt) }}
+                </span>
+              </div>
+              <p v-if="release.notes" class="patch-notes-text">{{ release.notes }}</p>
+              <p v-else class="patch-notes-muted">No notes were published for this release.</p>
+            </li>
+          </ol>
+        </div>
       </div>
     </div>
 

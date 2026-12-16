@@ -303,6 +303,7 @@ const api = {
   updaterInstall: () => ipcRenderer.invoke('updater-install'),
   updaterSetChannel: (channel: 'stable' | 'beta') => ipcRenderer.invoke('updater-set-channel', channel),
   updaterOpenReleaseNotes: (url: string) => ipcRenderer.invoke('updater-open-release-notes', url),
+  updaterReleaseHistory: (limit?: number) => ipcRenderer.invoke('updater-release-history', limit),
   onUpdaterStatus: (callback: (data: any) => void) => on('updater-status', callback),
   onUpdateAvailable: (callback: (data: any) => void) => on('update-available', callback),
   // Data directory

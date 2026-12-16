@@ -385,12 +385,17 @@ body {
     );
     background-color: var(--btn-secondary-bg);
     color: var(--btn-text);
+    /* A visible border and a lighter text colour. Without them a secondary
+       button sat at the same tone as the card behind it and read as a label
+       rather than a control — the "grey and un-highlighted" complaint. */
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border-subtle));
     box-shadow:
         0 0 0 1px rgba(255, 255, 255, 0.04) inset,
         0 2px 8px rgba(0, 0, 0, 0.3);
 }
 .btn-secondary:hover {
     background-color: var(--btn-secondary-hover);
+    border-color: var(--accent);
     box-shadow:
         0 0 0 1px rgba(255, 255, 255, 0.08) inset,
         0 0 18px color-mix(in srgb, var(--btn-secondary-hover) 35%, transparent),
@@ -470,7 +475,11 @@ body {
 }
 
 .btn:disabled {
-    opacity: 0.6;
+    /* Dimmed but still legible, with an explicit not-allowed cursor. At 0.6
+       opacity a disabled button was indistinguishable from a grey label, so
+       "Check for updates" looked broken rather than simply unavailable. */
+    opacity: 0.75;
+    filter: grayscale(0.45);
     cursor: not-allowed;
 }
 
@@ -700,6 +709,132 @@ body {
     height: 100%;
     background: var(--accent);
     transition: width 0.2s ease;
+}
+
+/* ── Patch notes ──────────────────────────────────────────────────
+   The release history, readable inside the client. Collapsed by default so
+   the Updates card stays short; the list scrolls rather than growing the
+   page when there are twenty releases. */
+.patch-notes {
+    margin-top: var(--space-2);
+    border-top: 1px solid var(--border-subtle);
+    padding-top: var(--space-2);
+}
+
+.patch-notes-toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-1) 0;
+    background: transparent;
+    border: none;
+    color: var(--text-primary);
+    font-size: 0.95em;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+}
+
+.patch-notes-toggle:hover {
+    color: var(--accent);
+}
+
+.patch-notes-chevron {
+    display: inline-block;
+    transition: transform 0.15s ease;
+    color: var(--text-tertiary);
+}
+
+.patch-notes-chevron.open {
+    transform: rotate(90deg);
+}
+
+.patch-notes-hint {
+    margin-left: auto;
+    font-size: 0.8em;
+    font-weight: 400;
+    color: var(--text-tertiary);
+}
+
+.patch-notes-body {
+    margin-top: var(--space-2);
+}
+
+.patch-notes-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 24rem;
+    overflow-y: auto;
+}
+
+.patch-notes-entry {
+    padding: var(--space-2);
+    border-radius: var(--radius-md);
+    background: var(--surface-3);
+    margin-bottom: var(--space-2);
+}
+
+.patch-notes-entry:last-child {
+    margin-bottom: 0;
+}
+
+.patch-notes-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-1);
+}
+
+.patch-notes-version {
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.patch-notes-badge {
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-sm);
+    font-size: 0.72em;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: var(--surface-2);
+    color: var(--text-secondary);
+}
+
+.patch-notes-badge.current {
+    background: var(--accent);
+    color: #fff;
+}
+
+.patch-notes-date {
+    margin-left: auto;
+    font-size: 0.8em;
+    color: var(--text-tertiary);
+}
+
+/* Release bodies are markdown. Rendered as plain text on purpose — the
+   client has no markdown parser and injecting GitHub's HTML would need
+   sanitising for no benefit. Preserving line breaks is enough to read them. */
+.patch-notes-text {
+    margin: 0;
+    font-size: 0.88em;
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.patch-notes-muted {
+    margin: 0;
+    font-size: 0.88em;
+    color: var(--text-tertiary);
+}
+
+.patch-notes-error {
+    margin: 0;
+    font-size: 0.88em;
+    color: var(--color-danger, #dc4646);
 }
 
 .data-dir-row {
