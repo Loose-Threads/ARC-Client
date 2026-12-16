@@ -2,311 +2,414 @@
 
 # ARC-OSC Client
 
-**The transparent, feature-rich desktop bridge for VRChat remote control**
+**The desktop bridge between VRChat and your ARC-OSC server**
 
-[![Version](https://img.shields.io/badge/version-0.90.2-blue.svg)](https://github.com/Loose-Threads/ARC-Client)
+[![Version](https://img.shields.io/badge/version-0.95.6--beta.15-blue.svg)](https://github.com/Loose-Threads/ARC-Client/releases)
 [![Electron](https://img.shields.io/badge/electron-33.0.0-47848F.svg?logo=electron&logoColor=white)](https://electronjs.org/)
 [![License](https://img.shields.io/badge/license-ComfyChloe%20Non--Commercial%20Copyleft%20License%201.2-lightgrey.svg)](LICENSE)
 [![Status](https://img.shields.io/badge/status-Open%20Beta-brightgreen.svg)]()
 
-*Seamlessly bridge VRChat OSC with the ARC, privacy-first, open-source, and fully transparent.*
+*Your avatar, controlled from the web — privately, and with the source open.*
 
 ---
 
-[Features](#-features) • [Installation](#-installation) • [Configuration](#%EF%B8%8F-configuration) • [Gallery](#-gallery) • [Documentation](#-documentation)
+[Features](#-features) • [Install](#-install) • [First run](#-first-run) • [Updates](#-updates) • [Troubleshooting](#-troubleshooting) • [For developers](#-for-developers)
 
 </div>
 
 ---
 
-## 📋 About
+## What this is
 
-ARC-OSC Client is a standalone Electron desktop application that serves as the bridge between VRChat and the ARC-OSC server. It enables real-time avatar parameter synchronization, heart rate streaming, VRChat API integration, and a Vue 3 + TypeScript desktop interface built on Electron Vite.
+VRChat speaks OSC over UDP on your own machine. Your ARC-OSC server lives on the
+web. Something has to sit in between and carry the traffic both ways — that is
+this app.
 
-> **🔒 Transparency First**: This client's source code is public to ensure users know exactly what they're running. Privacy matters.
+```
+VRChat  ──OSC/UDP──▶  ARC-OSC Client  ──WebSocket──▶  ARC-OSC Server
+        ◀──────────                  ◀────────────
+```
+
+It also does the things that only make sense on your machine: heart-rate
+trackers, haptic devices, speech recognition, VR overlays, and the VRChat API.
+
+> **Transparency.** The source is public so you can see exactly what runs on your
+> PC. Nothing is sent anywhere except your own ARC-OSC server and the services
+> you explicitly connect.
 
 ---
 
 ## ✨ Features
 
-### 🌐 ARC WebSocket Bridge
-Connect seamlessly to the ARC-OSC server infrastructure. Authenticate with your credentials and enjoy real-time bidirectional synchronization of avatar parameters between VRChat and the web dashboard.
+### 🌐 ARC server bridge
 
-- Secure authentication with username/password
-- Automatic reconnection handling
-- Support for Live, Beta, and custom server URLs
-- Real-time parameter sync
+Sign in with your ARC-OSC account and the client keeps a WebSocket open to the
+server. Avatar parameters flow both ways in real time, so a panel someone opens
+in their browser moves your avatar immediately.
 
-<details>
-<summary>📸 Preview</summary>
+- Live, Beta, or a custom server URL
+- Automatic reconnection
+- Per-connection transmit toggle, so you can pause sending without disconnecting
 
-<!-- Add your ARC connection screenshot here -->
-*Screenshot placeholder: ARC Connection Panel*
+### 📡 OSC connections
 
-</details>
+Manage up to **20 simultaneous OSC endpoints** — useful when several apps want
+your OSC data at once.
 
-### 📡 Multi-Connection OSC
-Manage up to **20 simultaneous OSC endpoints** for complex setups. Perfect for advanced users running multiple applications that need OSC data.
+- Independent incoming and outgoing ports per endpoint
+- Enable/disable each endpoint without deleting it
+- Live connection status
 
-- Add/remove endpoints dynamically
-- Configure incoming and outgoing ports independently
-- Per-connection enable/disable controls
-- Visual connection status indicators
+### 🔍 OSC-Query discovery
 
-<details>
-<summary>📸 Preview</summary>
+Automatic discovery of OSC-compatible apps on your network via **mDNS/Bonjour**,
+including VRChat's own OSC Query service.
 
-<img width="100%" alt="OSC Multi-Connection Panel" src="https://github.com/user-attachments/assets/38d8da14-1d7a-49aa-9ac2-8cd96278ad6b" />
-
-</details>
-
-### 🔍 OSC-Query Discovery
-Leverage automatic service discovery via **mDNS/Bonjour** to find and connect to OSC-compatible applications on your network. VRChat's OSC Query protocol is fully supported.
-
-- Auto-discover services on your local network
+- Finds services without you typing an IP
 - Subscribe to specific parameter paths
-- Per-path ignore controls for filtering unwanted data
-- Persistent discovery across sessions
+- Per-path ignore list, so noisy parameters never reach the server
+- Discovery persists across restarts
 
-<details>
-<summary>📸 Preview</summary>
+### 📊 Live parameter monitor
 
-<!-- Add your OSC-Query screenshot here -->
-*Screenshot placeholder: OSC-Query Discovery Panel*
+Watch every parameter change as it happens. This is the view to open when
+something is not working.
 
-</details>
+- Real-time values with timestamps
+- Search and filter
+- Export logs for a bug report
 
-### 📊 Live Parameter Monitor
-Watch your avatar parameters update in real-time with a comprehensive monitoring view. Debug OSC traffic, verify parameter values, and troubleshoot issues with ease.
+### 💓 HypeRate heart rate
 
-- Real-time parameter value display
-- OSC traffic logging with timestamps
-- Filter and search functionality
-- Export logs for debugging
+Stream your heart rate into avatar parameters.
 
-<details>
-<summary>📸 Preview</summary>
+- Multiple tracker IDs, with a primary selected
+- Custom names per tracker
+- Reconnects automatically when the tracker drops
+- Live BPM graph
 
-<img width="100%" alt="Logs and Parameter Monitor" src="https://github.com/user-attachments/assets/e4f0959a-4989-4b02-b715-efa0b172634b" />
+### 🎮 VRChat account
 
-</details>
+Optional VRChat API login, with full 2FA support. Everything here is opt-in —
+the client works without it.
 
-### 💓 HypeRate Integration
-Stream your heart rate directly into VRChat avatar parameters using **HypeRate** devices. Supports multiple tracker IDs for multi-user setups or backup devices.
+- Account info and statistics
+- **Auto-Status** — up to 8 status presets, triggered by OSC parameters or by
+  scheduled time windows, with a fallback status. It detects a status you
+  changed elsewhere and will not overwrite it.
+- **Auto-Inviter** — automated friend and world invitations *(experimental)*
+- **Calendar** — browse VRChat events *(in progress)*
 
-- Connect via HypeRate WebSocket API
-- Multi-tracker support with primary selection
-- Custom tracker naming
-- Auto-reconnection on connection loss
-- Real-time heart rate display
+### 🦮 OSC Leash
 
-<details>
-<summary>📸 Preview</summary>
+Turn PhysBone leash inputs into movement. Get pulled around by your friends.
 
-<img width="100%" alt="HypeRate Integration Panel" src="https://github.com/user-attachments/assets/5847ac32-91ca-4d5d-8f8a-01fd0e9ea9c2" />
+- Forward, back, left, right, up, down
+- Separate walk and run thresholds
+- Dead zones, strength multiplier, up/down compensation
+- Multiple leashes at once
+- Optional autostart
 
-</details>
+See the [OSC Leash setup guide](Guides/OSC-Leash%20Setup.md) for the avatar side.
 
-### 🎮 VRChat API Integration
-Optional VRChat API login for enhanced features. Access your friends list, current instance information, and more — with full 2FA support.
+### 🎮 OscGoesBrrr — haptic devices
 
-- Account statistics dashboard
-- Auto-Status integration
-- Auto-Inviter (Future releases)
+Connect Bluetooth haptic devices through **Intiface Central** and drive them from
+avatar contacts.
 
-<details>
-<summary>📸 Preview</summary>
+- Responds to VRCFury Haptics and TPS penetration
+- Multiple devices, each configured independently
+- Filter by source: touch, penetration, frot — self or others
+- Depth-based or motion-based vibration
+- Intensity multiplier, idle baseline
+- Battery level and live activity per device
 
-<!-- Add your VRChat API screenshot here -->
-*Screenshot placeholder: VRChat API Panel*
+### 🔔 VR overlay notifications
 
-</details>
+Send notifications into VR. Configured in **Settings → Notifications**.
 
-### 🤖 Auto-Status Automation
-Manage VRChat status presets directly from the client and trigger them through OSC or scheduled time windows.
+| Target | Default port |
+|---|---|
+| **XSOverlay** | 42070 |
+| **OVR Toolkit** | 11450 |
 
-- Configure up to 8 status presets
-- Set status color and optional status message
-- Trigger presets from OSC parameters
-- Schedule preset windows with fallback statuses
-- Detect externally changed statuses and avoid overwriting them
-- Load the current VRChat account status on startup when VRChat API is available
+Each target is independent — enable either or both. Sources are individually
+toggleable: panel connections and disconnections, avatar changes, and staff
+notices. Duration, opacity and volume apply to XSOverlay; OVR Toolkit uses its
+own popup appearance.
 
-<details>
-<summary>📸 Preview</summary>
+OVR Toolkit can also mirror notifications to the **wristwatch** (persisting until
+dismissed) and report **OscGoesBrrr battery levels** there.
 
-<!-- Add your Auto-Status screenshot here -->
-*Screenshot placeholder: Auto-Status Panel*
+Each target reconnects on its own, so starting the overlay after the client still
+works. The recent-notification log shows which targets accepted each delivery.
 
-</details>
+### 🎙️ Whisper speech recognition
+
+Offline speech-to-text using whisper.cpp. Nothing leaves your machine.
+
+- Utterance-level transcription
+- Voice commands that set OSC parameters
+- Ships as a bundled worker — no Python, no .NET, no extra install
+
+> **Input threshold has a 1% floor.** Whisper only transcribes once the input
+> level drops below your threshold for 800 ms. A threshold of 0 used to mean
+> "gate disabled", which held the gate open forever — nothing flushed on
+> silence, so transcription waited for the 30-second cap and the buffer grew
+> without bound. 0 is now clamped to 1%. Raise it if room noise keeps the gate
+> open.
+
+### ⚡ OpenShock
+
+Control shockers, manage sharing, and link to your VRChat bio.
 
 ### 🗓️ VRC Timeline
-Browse VRChat community events directly inside the client through the integrated VRC Timeline view.
 
-- Embedded `vrc.tl` webview
-- Safe external-link interception
-- Quick copy/open actions for external URLs
-- Experimental in-client browsing support
+Browse VRChat community events without leaving the client.
 
-<details>
-<summary>📸 Preview</summary>
+### 💬 Feedback
 
-<!-- Add your VRC Timeline screenshot here -->
-*Screenshot placeholder: VRC Timeline Panel*
+A feedback bubble sits in the sidebar. Report a bug, request a feature, or say
+something is confusing — without leaving the app or losing your place.
 
-</details>
+### 🎨 Appearance
 
-### 🦮 OSC Leash Tools
-Transform PhysBone leash inputs into VRChat movement controls. Get pulled around by your friends with configurable sensitivity, dead zones, and directional mapping.
+Five themes (Original, Aurora Soft, Gothic Crimson, Gothic Purple, Terminal
+Mono), three density settings, three font sizes, a custom accent colour and
+corner radius, and a reduced-motion toggle.
 
-- **Directional Control**: Forward, backward, left, right, up, down
-- **Movement Modes**: Walk and run with configurable thresholds
-- **Fine-tuning Options**:
-  - Run/Walk dead zones
-  - Strength multiplier
-  - Up/down compensation
-  - Active/inactive update delays
-- **Multi-leash Support**: Configure multiple PhysBone parameters
-- **Autostart Option**: Begin leash control on app launch
+### 🔄 Built-in updates
 
-<details>
-<summary>📸 Preview</summary>
+The client updates itself. See [Updates](#-updates).
 
-<img width="100%" alt="OSC Leash Configuration" src="https://github.com/user-attachments/assets/2bf73594-4b40-4a5c-978c-b533096909a7" />
+### 🧩 Planned
 
-</details>
+These appear in the sidebar but are not finished yet — they are visible so you
+can see what is coming, not because they work:
 
-### 🎮 OSCGoesBrrr - Haptic Device Integration
-Connect Bluetooth haptic devices (via Buttplug.io/Intiface Central) to your VRChat avatar for immersive tactile feedback. Control toy vibration based on avatar contacts and penetration depth.
-
-- **Real-time Haptic Feedback**: Responds to VRCFury Haptics and TPS penetration systems
-- **Multi-Device Support**: Configure multiple toys independently with per-device settings
-- **Flexible Source Filtering**: 
-  - Touch (self/others)
-  - Penetration (self/others)
-  - Frot (others)
-- **Advanced Control Options**:
-  - Depth-based or Motion-based vibration modes
-  - Intensity multiplier (0.1x - 2.0x)
-  - Idle vibration baseline
-  - Per-device source filtering
-- **Device Management**:
-  - Battery level monitoring
-  - Real-time activity display
-  - Device configuration
-- **Intiface Central Integration**: Connect via WebSocket to Intiface Central server
-
-<details>
-<summary>📸 Preview</summary>
-
-<!-- Add your OSCGoesBrrr screenshot here -->
-*Screenshot placeholder: OSCGoesBrrr Panel showing connected devices and configuration*
-
-</details>
-
-### 🔔 VR Overlay Notifications
-Send app notifications into VR. Configured in **Settings → Notifications**; there is no
-longer a separate XS Notifications page.
-
-Two independent delivery targets — enable either or both:
-
-| Target | Default port | Endpoint |
-|---|---|---|
-| **XSOverlay** | 42070 | `ws://localhost:42070/?client=ARC-Client` |
-| **OVR Toolkit** | 11450 | `ws://127.0.0.1:11450/api` |
-
-Notification sources (each toggleable): panel connections/disconnections, avatar changes,
-and server notices from staff. Duration, opacity and volume apply to XSOverlay; OVR Toolkit
-owns its own popup appearance.
-
-OVR Toolkit extras: mirror the notification onto the **wristwatch** (persists until
-dismissed), and report **OscGoesBrrr device batteries** to the wristwatch.
-
-Each target reconnects on its own, so launching the overlay app after ARC-Client still
-connects. The recent-notification log in Settings shows which targets accepted each
-delivery. See the [OVR Toolkit WebSocket spec](https://wiki.ovrtoolkit.co.uk/#/Websocket).
-
-### 💬 Feedback System
-Built-in feedback system to communicate directly with the development team. Submit bug reports, feature requests, or general feedback without leaving the app.
-
-<details>
-<summary>📸 Preview</summary>
-
-<img width="100%" alt="Feedback System" src="https://github.com/user-attachments/assets/ef324212-f9ea-4265-b191-10ed664fe089" />
-
-</details>
+**ARC Link** (link friends' avatar parameters) · **Chatbox** · **Lovense** ·
+**Rave Safe** (lower volume and brightness on request) · **ARC Presets** (save
+and recall avatar states) · **SoundBoard**
 
 ---
 
-## 🚀 Installation
+## 🚀 Install
 
-### Prerequisites
+### Requirements
 
 | Requirement | Details |
-|-------------|---------|
-| **Node.js** | v24 LTS (recommended) |
-| **ARC-OSC Server** | Access to a running instance (Live or Beta) |
-| **VRChat** | With OSC enabled in settings |
-| **Intiface Central** | (Optional) For OSCGoesBrrr haptic device support |
+|---|---|
+| **Windows** | 10 or 11, 64-bit |
+| **ARC-OSC account** | On a Live or Beta server |
+| **VRChat** | With OSC enabled in the in-game settings |
+| **Intiface Central** | Optional — only for OscGoesBrrr |
 
-> The Whisper speech-recognition engine ships as a Node `worker_threads` Worker using the `@kutalia/whisper-node-addon` N-API binding. No external runtime (.NET, Python, etc.) is required.
+### Install
 
-> **Min input level has a 1% floor.** Whisper only transcribes an utterance once the input
-> level drops below the threshold for 800 ms. A threshold of 0 used to mean "gate disabled",
-> which held the gate open permanently — nothing flushed on silence, so transcription waited
-> for the 30 s max-utterance cap and the buffer grew without bound. 0 is now clamped to 1%,
-> including for existing configs. Raise it if room noise keeps the gate open.
+1. Download `ARC-OSC-Client-Setup-<version>.exe` from
+   [Releases](https://github.com/Loose-Threads/ARC-Client/releases).
+2. Run it. It installs for your user only — no administrator prompt.
+3. The client starts automatically when the installer finishes.
 
-### Quick Start
+> **Windows SmartScreen will warn you.** The build is not code-signed yet, so
+> Windows shows "Windows protected your PC". Click **More info → Run anyway**.
+> Update integrity does not depend on signing: every update is verified against
+> a SHA-512 checksum fetched over HTTPS from GitHub.
+
+The installer is per-user, so it never needs elevation and never touches another
+account on the machine.
+
+---
+
+## 🎬 First run
+
+1. **Pick a data folder.** The client asks once, on first launch. The default is
+   `%LOCALAPPDATA%\ARC-OSC Client`. You can move it later from
+   **Settings → Data Folder**; the client copies your profile and restarts.
+2. **Sign in.** Enter your ARC-OSC username and password, and choose Live or Beta.
+3. **Check OSC.** VRChat must have OSC enabled. The client listens on port 9001
+   and sends to 9000 by default.
+4. **Switch avatar.** The server only learns about an avatar when you change into
+   it, so put on an avatar that has panels configured.
+
+---
+
+## 🔄 Updates
+
+The client checks for updates 10 seconds after launch, then every 6 hours. You
+can also click **Check for updates** in Settings at any time.
+
+When an update is available, **Download and install** does the whole thing: it
+downloads, launches the installer, installs, and starts the client again. There
+is no second confirmation and no wizard to click through.
+
+### Stable and Beta
+
+Settings → Updates lets you choose a channel.
+
+- **Stable** — released builds only
+- **Beta** — prereleases, which get fixes first and break more often
+
+A beta build is never offered to a stable client.
+
+### What's new
+
+Settings → Updates has a **What's new** panel listing recent releases with their
+notes, so you can see what changed between the version you had and the one you
+are on. The version you are running is marked.
+
+---
+
+## 🔧 Troubleshooting
+
+**"The currently selected avatar has no controls on this panel"**
+
+The server only learns about an avatar when you switch into it. If you restarted
+the server, change into the avatar again.
+
+Also confirm the client is actually connected — the sidebar shows the ARC
+connection state. If it is disconnected, nothing reaches the server.
+
+**Buttons, toggles and rotaries do nothing**
+
+Check, in order:
+
+1. Is the ARC connection up? (sidebar)
+2. Is **ARC Server Transmit** enabled? (sidebar toggle)
+3. Is VRChat sending OSC? Open **Logs** and look for incoming traffic.
+4. Is the parameter in the OSC-Query ignore list?
+
+**Nothing appears in the parameter monitor**
+
+VRChat only sends parameters that change. Move something on your avatar, or
+toggle a menu option, and watch again.
+
+**The installer warned about an unknown publisher**
+
+Expected — the build is unsigned. See [Install](#-install).
+
+**An update downloaded but nothing happened**
+
+The installer runs silently and restarts the client. If the client does not come
+back after a minute, start it from the Start menu; the update has already been
+applied.
+
+**Where are my settings?**
+
+`%LOCALAPPDATA%\ARC-OSC Client` by default. The actual location is recorded in
+`%APPDATA%\ARC-OSC Client\data-location.json`. **Settings → Data Folder** shows
+the current path and can open it.
+
+---
+
+## 🛠️ For developers
+
+### Build from source
 
 ```powershell
-# Clone the repository
 git clone https://github.com/Loose-Threads/ARC-Client.git
 cd ARC-Client
-
-# Install dependencies
 npm install
-
-# Start in development mode
 npm run dev
 ```
 
-### Build for Production
+Requires **Node.js 24 LTS** or newer.
 
 ```powershell
-# Build the NSIS installer (dist/ARC-OSC-Client-Setup-<version>.exe)
+npm run build       # NSIS installer + latest.yml + .blockmap in dist/
+npm run build:dir   # unpacked build only, for local testing
+```
+
+The build bundles `whisper-worker.js` as a separate rollup chunk and unpacks it
+along with the whisper.cpp N-API binding into `resources/app.asar.unpacked/`. A
+`worker_threads` worker cannot load from inside the asar, so both must stay
+unpacked. No extra build steps are needed.
+
+```powershell
+# Smoke test the worker binding without launching the app
+$env:WHISPER_MODEL = "path/to/ggml-tiny.en.bin"; npm run smoke:whisper
+```
+
+### Tests
+
+```powershell
+npm run typecheck          # main + renderer
+npm run test:renderer      # every SFC compiles and binds what its template uses
+npm run test:markdown      # release-note parser
+npm run test:visitorroster # visitor roster loading state
+npm run test:oscquery
+npm run test:visitornotify
+npm run test:crashreport
+npm run test:appearance
+npm run test:heartrate
+npm run test:whisper
+npm run test:oscpage
+```
+
+`test:renderer` is worth knowing about: plain `tsc` does not type-check Vue
+templates, so a template referencing a binding the script block never
+destructures compiles fine and then throws at render time, blanking the page.
+That suite compiles every SFC and asserts the template only uses identifiers the
+script actually binds.
+
+### Releasing
+
+```powershell
+# 1. Bump "version" in package.json
+# 2. Build
 npm run build
-
-# Unpacked build only, for local testing (dist/win-unpacked/)
-npm run build:dir
+# 3. Write the release notes
+#    dist/release-notes-<version>.md
+# 4. Publish
+npm run release          # stable
+npm run release:beta     # prerelease
 ```
 
-The build bundles `whisper-worker.js` as a separate rollup chunk (`out/main/whisper-worker.js`)
-and unpacks both it and `@kutalia/whisper-node-addon` (the whisper.cpp N-API binding) into
-`resources/app.asar.unpacked/`. A `worker_threads` worker cannot be loaded from inside the asar,
-so the worker and its native DLLs must stay unpacked. No extra build steps are required.
+`npm run release` is `scripts/publish-release.mjs`. It:
 
-```powershell
-# Smoke test the worker_thread binding without launching the app
-WHISPER_MODEL=path/to/ggml-tiny.en.bin npm run smoke:whisper
-```
+- refuses to publish when `latest.yml` is missing or describes a different
+  version than `package.json`
+- **refuses to publish without a release-notes file** — see below
+- re-reads the release afterwards to confirm the manifest actually landed
 
-`npm run build` produces the per-user NSIS installer plus the update manifest
-(`latest.yml`) and its `.blockmap`. Portable `.7z` archives are no longer produced.
+**Release notes are required.** The script reads
+`dist/release-notes-<version>.md`, or a path passed with `--notes <path>`, and
+exits non-zero if neither exists. It used to pass `--generate-notes` to `gh`,
+which emits nothing but a compare link when the repo has no merged pull requests
+— that is how beta.4 through beta.10 shipped with effectively empty release
+bodies.
+
+**The manifest is not optional.** `electron-updater` fetches `latest.yml` from the
+release to learn the version and verify the installer's SHA-512. Publishing the
+installer alone leaves every installed client reporting
+`Cannot find latest.yml ... 404`.
+
+#### Channels
+
+The manifest filename the client requests comes from the **release tag's
+prerelease component**, not from the client's channel setting:
+
+| Tag | Requests | Fallback |
+|---|---|---|
+| `v0.95.0` | `latest.yml` | none — missing is fatal |
+| `v0.95.0-beta.1` | `beta.yml` | falls back to `latest.yml` |
+
+`npm run release:beta` uploads the manifest as **both** `latest.yml` and
+`beta.yml` so either path resolves, and marks the release
+`--prerelease --latest=false` so stable clients are never offered it.
 
 ### Testing the updater without publishing
 
-`electron-updater` refuses to run against an unpackaged build, so the only way to
-exercise the real check → download → install path is with an installed build and a
-feed it can read. Serve `dist/` over local HTTP and point the updater at it:
+`electron-updater` refuses to run against an unpackaged build, so exercising the
+real check → download → install path needs an installed build and a feed it can
+read.
 
 ```powershell
-# 1. Build and install version A (the "old" build)
+# 1. Build and install version A
 npm run build
 #    run dist\ARC-OSC-Client-Setup-<A>.exe, install it
 
 # 2. Bump the version and build version B
-#    (edit "version" in package.json, e.g. 0.94.1 -> 0.94.2)
 npm run build
 
 # 3. Serve version B's artifacts as the feed (leave this running)
@@ -317,110 +420,26 @@ $env:ARC_UPDATE_FEED_URL = "http://127.0.0.1:8099"
 & "$env:LOCALAPPDATA\Programs\ARC-OSC Client\ARC-OSC Client.exe"
 ```
 
-Settings → Updates should report version B as available. Download and
-Restart-and-install both run for real.
-
 The feed **must be http(s)**. electron-updater fetches through Electron's
 `net.request`, which rejects `file://` with *"ClientRequest only supports http:
 and https: protocols"* — pointing it at a folder does not work.
 
-The override is read once, when the updater is first wired, and is ignored when
-unset — a normal install always uses GitHub.
-
-### Releasing
-
-```powershell
-# 1. Bump "version" in package.json
-# 2. Build (writes the installer, latest.yml and the .blockmap into dist/)
-npm run build
-
-# 3. Publish — uploads the artifacts AND the manifest, then verifies it
-npm run release          # stable
-npm run release:beta     # prerelease
-```
-
-`npm run release` is `scripts/publish-release.mjs`. It refuses to publish when
-`latest.yml` is missing or describes a different version than `package.json`,
-and it re-reads the release afterwards to confirm the manifest actually landed.
-
-**The manifest is not optional.** `electron-updater` fetches `latest.yml` from
-the release to learn the version and verify the installer's `sha512`. Publishing
-the installer alone leaves every installed client reporting
-`Cannot find latest.yml ... 404`. The build produces the file; the release step
-must upload it.
-
-You can do it by hand with `gh` instead, as long as all three files go up:
-
-```powershell
-gh release create v<version> `
-  "dist/ARC-OSC-Client-Setup-<version>.exe" `
-  "dist/latest.yml" `
-  "dist/ARC-OSC-Client-Setup-<version>.exe.blockmap" `
-  --title "ARC-OSC Client <version>" --generate-notes
-```
-
-#### Channels
-
-The manifest filename the client requests is derived from the **release tag's
-prerelease component**, not from the client's channel setting:
-
-| Tag | Requests | Fallback |
-|---|---|---|
-| `v0.95.0` | `latest.yml` | none — missing is fatal |
-| `v0.95.0-beta.1` | `beta.yml` | falls back to `latest.yml` |
-
-So a beta tag should ideally be `v<version>-beta.N`. `npm run release:beta`
-uploads the manifest as **both** `latest.yml` and `beta.yml`, so either path
-resolves, and marks the release `--prerelease --latest=false` so stable clients
-are never offered it.
-
-Installed clients pick a release up on their next check (10 s after launch, then
-every 6 h) or when the user clicks **Check for updates** in Settings.
+The override is read once, when the updater is first wired, and ignored when
+unset, so a normal install always uses GitHub.
 
 ### Data folder
 
-The client keeps its profile in `%LOCALAPPDATA%\ARC-OSC Client` by default. The
-location is recorded in `%APPDATA%\ARC-OSC Client\data-location.json` and can be
-changed from **Settings → Data Folder**; the client copies the profile and restarts.
+The profile lives in `%LOCALAPPDATA%\ARC-OSC Client` by default. The location is
+recorded in `%APPDATA%\ARC-OSC Client\data-location.json` and can be changed from
+**Settings → Data Folder**; the client copies the profile and restarts.
 
 `ARC_DATA_DIR` overrides both, which is what the tests use.
 
-### Code signing
+### Secrets
 
-Builds are currently **unsigned**, so Windows SmartScreen warns on install. Update
-integrity does not depend on signing: `electron-updater` verifies the installer's
-`sha512` against `latest.yml`, fetched over HTTPS from GitHub.
-
-When a certificate is available, add it to the `win` block in `package.json` and set
-`publisherName` in `publish`. Do **not** set `publisherName` before the build is
-actually signed — electron-updater fails the update when it cannot verify a declared
-publisher.
-
----
-
-## ⚙️ Configuration
-
-### Server Connection
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| Server URL | Live | Choose between Live, Beta, or custom URL |
-| Username | — | Your ARC-OSC account username |
-| Password | — | Your ARC-OSC account password |
-
-### OSC Settings
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| Local OSC Port | `9001` | Port for receiving data from VRChat |
-| Target OSC Port | `9000` | Port for sending data to VRChat |
-| Target Address | `127.0.0.1` | VRChat's IP address (localhost for local) |
-
-### API Keys & Secrets
-
-`secrets.json` holds the app's shared service keys and **is bundled into the
-build** (it is listed in `build.files` and read from inside the asar at
-runtime). Create it in the repository root from `secrets.example.json`:
+`secrets.json` holds shared service keys and **is bundled into the build** — it
+is listed in `build.files` and read from inside the asar at runtime. Create it in
+the repository root from `secrets.example.json`:
 
 ```json
 {
@@ -429,169 +448,80 @@ runtime). Create it in the repository root from `secrets.example.json`:
 }
 ```
 
-The file is gitignored, so it never enters version control — but it **does**
-ship inside the installer. Anyone who unpacks the asar can read it, so only
-put keys here that are meant to be shared by all users of the app.
+It is gitignored, so it never enters version control — but it **does** ship
+inside the installer. Anyone who unpacks the asar can read it, so only put keys
+there that are meant to be shared by every user of the app.
 
-A `secrets.json` in the data folder (`%LOCALAPPDATA%\ARC-OSC Client`) takes
-priority over the bundled one, which is useful for local overrides.
+A `secrets.json` in the data folder takes priority over the bundled one, which is
+useful for local overrides.
 
-### OSCGoesBrrr Configuration
+### Code signing
 
-| Setting | Default | Description |
-|---------|---------|-------------|
-| Intiface Address | `127.0.0.1` | IP address of Intiface Central server |
-| Intiface Port | `12345` | WebSocket port for Intiface Central |
-| Use WSS | `false` | Enable secure WebSocket (wss://) |
+Builds are currently **unsigned**, so SmartScreen warns on install. Update
+integrity does not depend on signing: `electron-updater` verifies the installer's
+SHA-512 against `latest.yml`, fetched over HTTPS from GitHub.
 
-**Per-Device Settings:**
-- **Source Type**: Filter by penetrator type (all, penetrator, orifice)
-- **Enabled Sources**: Toggle individual contact types (touch, penetration, frot)
-- **Intensity Multiplier**: Scale haptic strength (0.1x - 2.0x)
-- **Idle Vibration**: Baseline vibration when in contact (0-100%)
-- **Vibration Mode**: Depth-based (penetration depth) or Motion-based (thrusting speed)
+When a certificate is available, add it to the `win` block in `package.json` and
+set `publisherName` in `publish`. Do **not** set `publisherName` before the build
+is actually signed — electron-updater fails the update when it cannot verify a
+declared publisher.
 
-<details>
-<summary>📸 Settings Preview</summary>
-
-<img width="100%" alt="Settings Panel" src="https://github.com/user-attachments/assets/80ea74a4-1ba7-4ccb-93b0-a391da495c5a" />
-
-</details>
-
----
-
-## 🖼️ Gallery
-
-Explore the ARC-OSC Client interface through these screenshots:
-
-<details>
-<summary>🌐 <b>Main OSC Dashboard</b></summary>
-
-<img width="100%" alt="OSC Dashboard" src="https://github.com/user-attachments/assets/38d8da14-1d7a-49aa-9ac2-8cd96278ad6b" />
-
-*The main OSC panel showing multi-connection management and parameter monitoring.*
-
-</details>
-
-<details>
-<summary>📊 <b>Logs & Monitoring</b></summary>
-
-<img width="100%" alt="Logs Panel" src="https://github.com/user-attachments/assets/e4f0959a-4989-4b02-b715-efa0b172634b" />
-
-*Real-time logging view for debugging OSC traffic and monitoring parameter changes.*
-
-</details>
-
-<details>
-<summary>💓 <b>HypeRate Heart Monitor</b></summary>
-
-<img width="100%" alt="HypeRate Panel" src="https://github.com/user-attachments/assets/5847ac32-91ca-4d5d-8f8a-01fd0e9ea9c2" />
-
-*HypeRate integration panel showing heart rate streaming configuration.*
-
-</details>
-
-<details>
-<summary>🦮 <b>OSC Leash Control</b></summary>
-
-<img width="100%" alt="OSC Leash Panel" src="https://github.com/user-attachments/assets/2bf73594-4b40-4a5c-978c-b533096909a7" />
-
-*Leash configuration panel with sensitivity controls and directional parameter mapping.*
-
-</details>
-
-<details>
-<summary>💬 <b>Feedback System</b></summary>
-
-<img width="100%" alt="Feedback Panel" src="https://github.com/user-attachments/assets/ef324212-f9ea-4265-b191-10ed664fe089" />
-
-*Built-in feedback system for communicating with the development team.*
-
-</details>
-
-<details>
-<summary>⚙️ <b>Settings Panel</b></summary>
-
-<img width="100%" alt="Settings" src="https://github.com/user-attachments/assets/80ea74a4-1ba7-4ccb-93b0-a391da495c5a" />
-
-*Configuration settings for server connection and OSC parameters.*
-
-</details>
-
----
-
-## 📚 Documentation
-
-### Guides
-├──── Intiface Central (Buttplug.io)
-         │                      
-| Guide | Description |
-|-------|-------------|
-| [OSC Leash Setup](Guides/OSC-Leash%20Setup.md) | Complete Unity prefab setup guide for avatar-side leash configuration |
-
-### Technical Architecture
-
-```
-┌─────────────────┐     ┌──────────────────┐     ┌─────────────────┐
-│    VRChat       │────▶│  ARC-OSC Client  │────▶│  ARC-OSC Server │
-│  (OSC @ 9001)   │◀────│ (Electron/Vue/TS)│◀────│   (WebSocket)   │
-└─────────────────┘     └──────────────────┘     └─────────────────┘
-         │                      │
-         │                      ├──── HypeRate WebSocket
-         │                      ├──── VRChat API
-         │                      └──── OSC-Query mDNS
-         │
-         └──── OSC @ 9000 (outgoing)
-```
-
-### File Structure
+### Project layout
 
 ```
 ARC-Client/
-├── main/                # Electron main process (TypeScript)
-│   ├── index.ts         # App entry and IPC registration
-│   ├── containers/      # Feature containers and integrations
-│   ├── services/        # Core services (OSC, WebSocket, config, encryption)
-│   └── types/           # Shared type declarations
-├── preload/             # Secure preload bridge (TypeScript)
+├── main/                    # Electron main process (TypeScript)
+│   ├── index.ts             # App entry and IPC registration
+│   ├── containers/          # Feature containers and integrations
+│   ├── services/            # OSC, WebSocket, config, updater, encryption
+│   └── types/               # Shared type declarations
+├── preload/                 # Secure preload bridge
 │   └── index.ts
-├── renderer/            # Electron renderer root
-│   ├── index.html       # Main renderer entry
-│   ├── splash.html      # Startup splash screen
-│   └── src/             # Vue 3 + TypeScript application
-│       ├── App.vue      # Shell and navigation
-│       ├── pages/       # Routed feature pages
-│       ├── composables/ # Shared feature state / IPC wrappers
-│       └── assets/      # Global styles
-├── electron.vite.config.ts # Electron Vite build configuration
-├── package.json         # Dependencies & scripts
-├── secrets.example.json # Template for secrets.json (bundled at build)
-├── tsconfig.json        # Shared TypeScript config
-├── tsconfig.node.json   # Main/preload TypeScript config
-├── tsconfig.web.json    # Renderer TypeScript config
-├── Guides/              # User documentation
-└── dist/                # Built output (installer + win-unpacked)
+├── renderer/
+│   ├── index.html
+│   ├── splash.html
+│   └── src/
+│       ├── App.vue          # Shell and navigation
+│       ├── pages/           # Routed pages (paired .vue + .ts)
+│       ├── components/      # Shared components
+│       ├── composables/     # Shared state and IPC wrappers
+│       ├── lib/             # Pure helpers (markdown parser)
+│       └── assets/          # Themes and global styles
+├── installer/installer.nsh  # NSIS customisation
+├── scripts/                 # Build, release, and feed helpers
+├── tests/                   # node:test suites
+├── Guides/                  # User-facing setup guides
+└── dist/                    # Build output (installer + win-unpacked)
 ```
 
-User data lives outside the repository, in `%LOCALAPPDATA%\ARC-OSC Client` by default.
+Pages are paired: the template and styles live in `Page.vue`, the logic in a
+sibling `Page.ts` factory. Keep the `<script setup>` block thin — it destructures
+the factory and nothing else.
+
+User data lives outside the repository, in `%LOCALAPPDATA%\ARC-OSC Client` by
+default.
 
 ---
 
 ## 🤝 Contributing
 
-This project is currently in **Open beta**. If you're interested in contributing, please reach out through the discord server.
+This project is in **open beta**. If you want to contribute, come and say hello
+on the Discord server.
 
 ---
 
 ## 📄 License
 
-This project is licensed under the **ComfyChloe Non-Commercial Copyleft License 1.2** — see the [LICENSE](LICENSE) file for details.
+**ComfyChloe Non-Commercial Copyleft License 1.2** — see [LICENSE](LICENSE).
 
-This means you may use, share, and modify the code, but redistributed versions must remain under the same license, must include source code, and may not be sold or redistributed as closed-source software without separate written permission.
+You may use, share and modify the code. Redistributed versions must stay under
+the same license, must include source, and may not be sold or redistributed as
+closed-source software without separate written permission.
 
 ---
 
 <div align="center">
 
 **Made with ❤️ by ComfyChloe**
+
 </div>
