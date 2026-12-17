@@ -105,6 +105,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "ARC-OSC Client",
+      "uninstallDisplayName": "ARC-OSC Client",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "include": "installer/installer.nsh",
