@@ -64,14 +64,34 @@ const {
         <span v-if="status.avatarGuardActive" class="autostatus-badge autostatus-badge-warn">Avatar Guard</span>
         <span class="autostatus-badge" :class="status.vrchatApiAvailable ? 'autostatus-badge-ok' : 'autostatus-badge-err'">{{ status.vrchatApiAvailable ? 'API Ready' : 'API Offline' }}</span>
         <span class="autostatus-badge autostatus-badge-info">OSC: {{ status.lastOscValue ?? 0 }}</span>
+      </div>
+    </div>
+
+    <div class="card autoinviter-control-card">
+      <div class="autoinviter-control-row">
         <button
           type="button"
-          class="autostatus-badge autostatus-badge-toggle"
-          :class="telemetryEnabled ? 'autostatus-badge-ok' : 'autostatus-badge-warn'"
+          class="btn"
+          :class="telemetryEnabled ? 'btn-danger' : 'btn-primary'"
           :disabled="telemetryBusy"
-          :title="telemetryEnabled ? 'Click to stop sending join/leave events to ARC-OSC. Events keep collecting locally in arrival order; re-enabling sends the backlog.' : 'Click to start sending join/leave events to ARC-OSC. Any locally-queued backlog is sent first, in order.'"
           @click="toggleTelemetry"
-        >Telemetry: {{ telemetryEnabled ? 'ON' : 'OFF' }}</button>
+        >{{ telemetryEnabled ? 'Disable Auto-Status' : 'Enable Auto-Status' }}</button>
+        <div class="autostart-toggle-container">
+          <span class="autoinviter-control-label">Auto-Status:</span>
+          <div
+            class="autostart-toggle-slider"
+            role="button"
+            tabindex="0"
+            :aria-disabled="telemetryBusy"
+            :title="telemetryEnabled ? 'Click to stop sending join/leave events to ARC-OSC. Events keep collecting locally in arrival order; re-enabling sends the backlog.' : 'Click to start sending join/leave events to ARC-OSC. Any locally-queued backlog is sent first, in order.'"
+            @click="toggleTelemetry"
+            @keyup.enter="toggleTelemetry"
+            @keyup.space.prevent="toggleTelemetry"
+          >
+            <div class="autostart-toggle-option disabled" :class="{ active: !telemetryEnabled }">Disabled</div>
+            <div class="autostart-toggle-option enabled" :class="{ active: telemetryEnabled }">Enabled</div>
+          </div>
+        </div>
       </div>
     </div>
 

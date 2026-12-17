@@ -3345,6 +3345,23 @@ body {
 }
 
 /* ==== Auto-Inviter page ==== */
+.autoinviter-control-card {
+    margin-bottom: var(--space-5);
+}
+
+.autoinviter-control-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+}
+
+.autoinviter-control-label {
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
 .autoinviter-location-card {
     display: flex;
     gap: var(--space-4);
