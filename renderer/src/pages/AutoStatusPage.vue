@@ -27,8 +27,10 @@ const {
   editingScheduleName,
   telemetryEnabled,
   telemetryBusy,
+  autostart,
   isDarkTheme,
   toggleTelemetry,
+  toggleAutostart,
   onPresetFieldChange,
   toggleDay,
   handleAddSchedule,
@@ -77,19 +79,17 @@ const {
           @click="toggleTelemetry"
         >{{ telemetryEnabled ? 'Disable Auto-Status' : 'Enable Auto-Status' }}</button>
         <div class="autostart-toggle-container">
-          <span class="autoinviter-control-label">Auto-Status:</span>
+          <span class="autoinviter-control-label">Auto-start with client:</span>
           <div
             class="autostart-toggle-slider"
             role="button"
             tabindex="0"
-            :aria-disabled="telemetryBusy"
-            :title="telemetryEnabled ? 'Click to stop sending join/leave events to ARC-OSC. Events keep collecting locally in arrival order; re-enabling sends the backlog.' : 'Click to start sending join/leave events to ARC-OSC. Any locally-queued backlog is sent first, in order.'"
-            @click="toggleTelemetry"
-            @keyup.enter="toggleTelemetry"
-            @keyup.space.prevent="toggleTelemetry"
+            @click="toggleAutostart"
+            @keyup.enter="toggleAutostart"
+            @keyup.space.prevent="toggleAutostart"
           >
-            <div class="autostart-toggle-option disabled" :class="{ active: !telemetryEnabled }">Disabled</div>
-            <div class="autostart-toggle-option enabled" :class="{ active: telemetryEnabled }">Enabled</div>
+            <div class="autostart-toggle-option disabled" :class="{ active: !autostart }">Disabled</div>
+            <div class="autostart-toggle-option enabled" :class="{ active: autostart }">Enabled</div>
           </div>
         </div>
       </div>

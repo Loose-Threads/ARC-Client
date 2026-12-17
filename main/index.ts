@@ -2443,6 +2443,28 @@ ipcMain.handle('autostatus-update-settings', async (_event, settings: any) => {
   if (!autoStatusContainer) return { success: false, error: 'Not initialized' }
   return autoStatusContainer.updateSettings(settings)
 })
+ipcMain.handle('autostatus-get-autostart', () => {
+  try {
+    const appSettings = configManager.getAppSettings()
+    return { enabled: appSettings.autoStatusAutostart || false }
+  } catch (error: any) {
+    debug.error(`Failed to get Auto-Status autostart setting: ${error.message}`)
+    return { enabled: false }
+  }
+})
+ipcMain.handle('autostatus-set-autostart', (_event, enabled: boolean) => {
+  try {
+    const result = configManager.updateAppSettings({ autoStatusAutostart: enabled })
+    if (result) {
+      debug.info(`Auto-Status autostart ${enabled ? 'enabled' : 'disabled'}`)
+      return { success: true, enabled }
+    }
+    throw new Error('Failed to save autostart setting')
+  } catch (error: any) {
+    debug.error(`Failed to set Auto-Status autostart: ${error.message}`)
+    return { success: false, error: error.message }
+  }
+})
 // Auto-Inviter IPC handlers
 ipcMain.handle('autoinviter-get-status', async () => {
   if (!autoInviterContainer) return { initialized: false, config: {}, log: [] }

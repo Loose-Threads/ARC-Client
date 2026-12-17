@@ -15,6 +15,7 @@ interface AppSettings {
   oscAutostart: boolean
   notificationsAutostart: boolean
   autoInviterAutostart: boolean
+  autoStatusAutostart: boolean
   theme: string
   lastUsername: string
   savedPassword: string
@@ -255,6 +256,7 @@ class ConfigManager {
         oscAutostart: false,
         notificationsAutostart: false,
         autoInviterAutostart: false,
+        autoStatusAutostart: false,
         theme: 'light',
         lastUsername: '',
         savedPassword: '',
@@ -503,6 +505,7 @@ class ConfigManager {
       oscAutostart: this.config.appSettings?.oscAutostart || false,
       notificationsAutostart: this.config.appSettings?.notificationsAutostart || false,
       autoInviterAutostart: this.config.appSettings?.autoInviterAutostart || false,
+      autoStatusAutostart: this.config.appSettings?.autoStatusAutostart || false,
       theme: this.config.appSettings?.theme || 'light',
       lastUsername: this.config.appSettings?.lastUsername || '',
       savedPassword: this.config.appSettings?.savedPassword || '',
@@ -550,6 +553,9 @@ class ConfigManager {
     }
     if (settings.autoInviterAutostart !== undefined) {
       this.config.appSettings.autoInviterAutostart = settings.autoInviterAutostart
+    }
+    if (settings.autoStatusAutostart !== undefined) {
+      this.config.appSettings.autoStatusAutostart = settings.autoStatusAutostart
     }
     if (settings.theme !== undefined) {
       this.config.appSettings.theme = settings.theme

@@ -57,6 +57,7 @@ export function createAutoStatusPageState() {
   // clientState envelopes to ARC-OSC.
   const telemetryEnabled = ref(true)
   const telemetryBusy = ref(false)
+  const autostart = ref(false)
   const autostatusApi = useElectronAPI()
   async function toggleTelemetry() {
     if (telemetryBusy.value) return
@@ -72,6 +73,17 @@ export function createAutoStatusPageState() {
     } finally {
       telemetryBusy.value = false
     }
+  }
+  async function refreshAutostart() {
+    try {
+      const result = await autostatusApi.autoStatusGetAutostart()
+      autostart.value = !!(result && result.enabled)
+    } catch { /* leave default */ }
+  }
+  async function toggleAutostart() {
+    const next = !autostart.value
+    const result = await autostatusApi.autoStatusSetAutostart(next)
+    if (result?.success) autostart.value = next
   }
   function onPresetFieldChange(preset: Preset, field: keyof Preset, value: string | null) {
     const updated = {
@@ -150,6 +162,7 @@ export function createAutoStatusPageState() {
         telemetryEnabled.value = settings?.telemetryEnabled ?? true
       } catch { /* fall back to default-on */ }
     })()
+    void refreshAutostart()
   })
   return {
     // composable state
@@ -180,8 +193,10 @@ export function createAutoStatusPageState() {
     editingScheduleName,
     telemetryEnabled,
     telemetryBusy,
+    autostart,
     // handlers
     toggleTelemetry,
+    toggleAutostart,
     onPresetFieldChange,
     toggleDay,
     handleAddSchedule,

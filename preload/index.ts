@@ -195,6 +195,8 @@ const api = {
   autoStatusUpdateSchedule: (entryId: string, updates: any) => ipcRenderer.invoke('autostatus-update-schedule', entryId, updates),
   autoStatusDeleteSchedule: (entryId: string) => ipcRenderer.invoke('autostatus-delete-schedule', entryId),
   autoStatusUpdateSettings: (settings: any) => ipcRenderer.invoke('autostatus-update-settings', settings),
+  autoStatusGetAutostart: () => ipcRenderer.invoke('autostatus-get-autostart'),
+  autoStatusSetAutostart: (enabled: boolean) => ipcRenderer.invoke('autostatus-set-autostart', enabled),
   // Auto-Inviter API
   autoInviterGetStatus: () => ipcRenderer.invoke('autoinviter-get-status'),
   autoInviterGetLocation: () => ipcRenderer.invoke('autoinviter-get-location'),
