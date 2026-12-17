@@ -259,13 +259,13 @@ async function handlePasswordInput() {
           <div class="tree-content" :class="{ expanded: extrasOpen }">
             <div class="tree-items">
               <router-link to="/arclink" class="tree-child" :class="{ active: isActive('/arclink') }">ARC Link</router-link>
+              <router-link to="/arc-presets" class="tree-child" :class="{ active: isActive('/arc-presets') }">ARC Presets</router-link>
               <router-link to="/chatbox" class="tree-child" :class="{ active: isActive('/chatbox') }">Chatbox</router-link>
               <router-link to="/hyperate" class="tree-child" :class="{ active: isActive('/hyperate') }">Hyperate</router-link>
               <router-link to="/lovense" class="tree-child" :class="{ active: isActive('/lovense') }">Lovense</router-link>
               <router-link to="/openshock" class="tree-child" :class="{ active: isActive('/openshock') }">OpenShock</router-link>
               <router-link to="/oscleash" class="tree-child" :class="{ active: isActive('/oscleash') }">OSC Leash</router-link>
               <router-link to="/rave-safe" class="tree-child" :class="{ active: isActive('/rave-safe') }">Rave Safe</router-link>
-              <router-link to="/arc-presets" class="tree-child" :class="{ active: isActive('/arc-presets') }">ARC Presets</router-link>
               <router-link to="/soundboard" class="tree-child" :class="{ active: isActive('/soundboard') }">SoundBoard</router-link>
               <router-link to="/oscgoesbrrr" class="tree-child" :class="{ active: isActive('/oscgoesbrrr') }">OscGoesBrrr</router-link>
               <router-link to="/vrc-timeline" class="tree-child" :class="{ active: isActive('/vrc-timeline') }">VRC Timeline</router-link>
