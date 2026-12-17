@@ -310,11 +310,11 @@ const {
           <strong>OSC Parameters:</strong><br />
           <div class="autostatus-osc-params">
             <div class="autostatus-osc-param">
-              <code>/avatar/parameters/ARCOSC/vrc-status/statuspreset</code> <small>(Int, 0-8)</small><br />
+              <code>/avatar/parameters/ARCOSC/VRCStatus/statuspreset</code> <small>(Int, 0-8)</small><br />
               <small>Value 0 = no action. Values 1-8 trigger the corresponding preset.</small>
             </div>
             <div class="autostatus-osc-param">
-              <code>/avatar/parameters/ARCOSC/vrc-status</code> <small>(Int, 0-4)</small><br />
+              <code>/avatar/parameters/ARCOSC/VRCStatus</code> <small>(Int, 0-4)</small><br />
               <small>0 = off, 1 = 🔵 Join Me, 2 = 🟢 Online, 3 = 🟠 Ask Me, 4 = 🔴 Do Not Disturb</small>
             </div>
           </div>

@@ -3,8 +3,8 @@
  * Automatic VRChat status management via OSC parameters and time-based scheduling.
  *
  * Always active — listens for two OSC parameters:
- *   /avatar/parameters/ARCOSC/vrc-status/statuspreset (int 0-8) — triggers saved presets
- *   /avatar/parameters/ARCOSC/vrc-status (int 0-4) — sets status color directly
+ *   /avatar/parameters/ARCOSC/VRCStatus/statuspreset (int 0-8) — triggers saved presets
+ *   /avatar/parameters/ARCOSC/VRCStatus (int 0-4) — sets status color directly
  * Supports a timetable schedule for time-of-day automation.
  *
  * Guards against avatar-change parameter resets with a 30-second cooldown.
@@ -55,8 +55,8 @@ interface VRChatApiContainer {
     setStatus(statusType: string | null, message: string | null): Promise<{ success: boolean, error?: string }>
 }
 
-const OSC_ADDRESS_PRESET = '/avatar/parameters/ARCOSC/vrc-status/statuspreset'
-const OSC_ADDRESS_STATUS = '/avatar/parameters/ARCOSC/vrc-status'
+const OSC_ADDRESS_PRESET = '/avatar/parameters/ARCOSC/VRCStatus/statuspreset'
+const OSC_ADDRESS_STATUS = '/avatar/parameters/ARCOSC/VRCStatus'
 const AVATAR_CHANGE_GUARD_MS = 30000
 const ARC_STATUS_ECHO_IGNORE_MS = 10000
 const SCHEDULE_CHECK_INTERVAL_MS = 60000
@@ -294,8 +294,8 @@ class AutoStatus {
     /**
      * Handle an incoming OSC message.
      * Processes two addresses:
-     *   /avatar/parameters/ARCOSC/vrc-status/statuspreset (int 0-8) — preset trigger
-     *   /avatar/parameters/ARCOSC/vrc-status (int 0-4) — direct status color
+     *   /avatar/parameters/ARCOSC/VRCStatus/statuspreset (int 0-8) — preset trigger
+     *   /avatar/parameters/ARCOSC/VRCStatus (int 0-4) — direct status color
      * @returns {boolean} true if the message was consumed by AutoStatus
      */
     handleOscMessage(oscData: OscData): boolean {
