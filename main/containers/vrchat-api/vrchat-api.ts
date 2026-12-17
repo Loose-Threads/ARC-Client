@@ -30,6 +30,25 @@ interface CookieEntry {
   options: Record<string, string>
 }
 
+/**
+ * Picks the best available profile image for a VRChat user. The API exposes
+ * several fields and which one is populated depends on the account; the
+ * thumbnail is preferred because it is small enough to render in a list.
+ */
+function pickUserImage(user: any): string | null {
+  const candidates = [
+    user?.profilePicOverrideThumbnail,
+    user?.currentAvatarThumbnailImageUrl,
+    user?.userIcon,
+    user?.profilePicOverride,
+    user?.currentAvatarImageUrl
+  ]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.length > 0) return candidate
+  }
+  return null
+}
+
 class VRChatAPIContainer {
   enabled: boolean
   authenticated: boolean
@@ -845,7 +864,7 @@ class VRChatAPIContainer {
    */
   async searchUsers(query: string, limit = 10): Promise<{
     success: boolean
-    users?: Array<{ id: string, displayName: string, isFriend: boolean, status: string | null }>
+    users?: Array<{ id: string, displayName: string, isFriend: boolean, status: string | null, imageUrl: string | null }>
     error?: string
   }> {
     if (!this.authenticated || !this.apiClient) {
@@ -864,7 +883,8 @@ class VRChatAPIContainer {
           id: typeof user?.id === 'string' ? user.id : '',
           displayName: typeof user?.displayName === 'string' ? user.displayName : '',
           isFriend: user?.isFriend === true,
-          status: typeof user?.status === 'string' ? user.status : null
+          status: typeof user?.status === 'string' ? user.status : null,
+          imageUrl: pickUserImage(user)
         })).filter((user: { id: string }) => user.id.startsWith('usr_'))
       }
     } catch (error: unknown) {
@@ -883,7 +903,7 @@ class VRChatAPIContainer {
    */
   async getFriends(): Promise<{
     success: boolean
-    users?: Array<{ id: string, displayName: string, isFriend: boolean, status: string | null }>
+    users?: Array<{ id: string, displayName: string, isFriend: boolean, status: string | null, imageUrl: string | null }>
     error?: string
   }> {
     if (!this.authenticated || !this.apiClient) {
@@ -892,7 +912,7 @@ class VRChatAPIContainer {
     const PAGE_SIZE = 100
     const MAX_PAGES = 10
     try {
-      const users: Array<{ id: string, displayName: string, isFriend: boolean, status: string | null }> = []
+      const users: Array<{ id: string, displayName: string, isFriend: boolean, status: string | null, imageUrl: string | null }> = []
       for (let page = 0; page < MAX_PAGES; page++) {
         const result = await this.apiClient.getFriends({
           query: { n: PAGE_SIZE, offset: page * PAGE_SIZE, offline: true }
@@ -904,7 +924,8 @@ class VRChatAPIContainer {
             id: user.id,
             displayName: typeof user.displayName === 'string' ? user.displayName : '',
             isFriend: true,
-            status: typeof user.status === 'string' ? user.status : null
+            status: typeof user.status === 'string' ? user.status : null,
+            imageUrl: pickUserImage(user)
           })
         }
         if (rows.length < PAGE_SIZE) break

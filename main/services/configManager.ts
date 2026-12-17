@@ -14,6 +14,7 @@ interface AppSettings {
   ogbAutostart: boolean
   oscAutostart: boolean
   notificationsAutostart: boolean
+  autoInviterAutostart: boolean
   theme: string
   lastUsername: string
   savedPassword: string
@@ -147,11 +148,21 @@ interface AutoInviterConfig {
   enabled: boolean
   onInviteRequest: 'off' | 'invite' | 'decline'
   onInvite: 'off' | 'decline'
-  listMode: 'everyone' | 'whitelist' | 'blacklist'
+  listMode: 'whitelist' | 'blacklist'
   playerIds: string[]
   onlyWhenJoinMe: boolean
   requireConfirmedLocation: boolean
   cooldownSeconds: number
+  /** Send a VRChat invite message when accepting a request. */
+  acceptMessageEnabled: boolean
+  acceptInviteRequestMessage: string
+  /** Send a VRChat response message when declining. */
+  declineMessageEnabled: boolean
+  declineInviteRequestMessage: string
+  declineInviteMessage: string
+  /** Only answer while the instance has fewer than this many players. */
+  onlyBelowPlayerCountEnabled: boolean
+  onlyBelowPlayerCount: number
   [key: string]: unknown
 }
 
@@ -243,6 +254,7 @@ class ConfigManager {
         ogbAutostart: false,
         oscAutostart: false,
         notificationsAutostart: false,
+        autoInviterAutostart: false,
         theme: 'light',
         lastUsername: '',
         savedPassword: '',
@@ -334,11 +346,18 @@ class ConfigManager {
         enabled: false,
         onInviteRequest: 'invite',
         onInvite: 'off',
-        listMode: 'everyone',
+        listMode: 'whitelist',
         playerIds: [],
         onlyWhenJoinMe: false,
         requireConfirmedLocation: true,
-        cooldownSeconds: 60
+        cooldownSeconds: 60,
+        acceptMessageEnabled: false,
+        acceptInviteRequestMessage: '',
+        declineMessageEnabled: false,
+        declineInviteRequestMessage: '',
+        declineInviteMessage: '',
+        onlyBelowPlayerCountEnabled: false,
+        onlyBelowPlayerCount: 2
       },
       notifications: {
         sources: {
@@ -483,6 +502,7 @@ class ConfigManager {
       ogbAutostart: this.config.appSettings?.ogbAutostart || false,
       oscAutostart: this.config.appSettings?.oscAutostart || false,
       notificationsAutostart: this.config.appSettings?.notificationsAutostart || false,
+      autoInviterAutostart: this.config.appSettings?.autoInviterAutostart || false,
       theme: this.config.appSettings?.theme || 'light',
       lastUsername: this.config.appSettings?.lastUsername || '',
       savedPassword: this.config.appSettings?.savedPassword || '',
@@ -527,6 +547,9 @@ class ConfigManager {
     }
     if (settings.notificationsAutostart !== undefined) {
       this.config.appSettings.notificationsAutostart = settings.notificationsAutostart
+    }
+    if (settings.autoInviterAutostart !== undefined) {
+      this.config.appSettings.autoInviterAutostart = settings.autoInviterAutostart
     }
     if (settings.theme !== undefined) {
       this.config.appSettings.theme = settings.theme

@@ -27,7 +27,7 @@ import debug from '../../services/debugger'
 import configManager from '../../services/configManager'
 import vrchatLocation from '../../services/vrchatLocation'
 
-export type InviteListMode = 'everyone' | 'whitelist' | 'blacklist'
+export type InviteListMode = 'whitelist' | 'blacklist'
 export type InviteRequestAction = 'off' | 'invite' | 'decline'
 export type InviteAction = 'off' | 'decline'
 
@@ -50,6 +50,16 @@ export interface AutoInviterConfig {
   requireConfirmedLocation: boolean
   /** Minimum seconds between two invites to the same person. */
   cooldownSeconds: number
+  /** Send a VRChat invite message when accepting a request. */
+  acceptMessageEnabled: boolean
+  acceptInviteRequestMessage: string
+  /** Send a VRChat response message when declining. */
+  declineMessageEnabled: boolean
+  declineInviteRequestMessage: string
+  declineInviteMessage: string
+  /** Only answer while the instance has fewer than this many players. */
+  onlyBelowPlayerCountEnabled: boolean
+  onlyBelowPlayerCount: number
   [key: string]: unknown
 }
 
@@ -96,6 +106,8 @@ const MIN_GLOBAL_INTERVAL_MS = 4_000
  * guard auto-status uses.
  */
 const AVATAR_CHANGE_GUARD_MS = 30_000
+/** The instance user count changes slowly; one lookup per 30s is plenty. */
+const PLAYER_COUNT_TTL_MS = 30_000
 const OSC_ADDRESS_ENABLED = '/avatar/parameters/ARCOSC/auto-inviter/enabled'
 const OSC_ADDRESS_ON_REQUEST = '/avatar/parameters/ARCOSC/auto-inviter/on-request'
 const OSC_ADDRESS_ON_INVITE = '/avatar/parameters/ARCOSC/auto-inviter/on-invite'
@@ -107,25 +119,36 @@ function defaultConfig(): AutoInviterConfig {
     enabled: false,
     onInviteRequest: 'invite',
     onInvite: 'off',
-    listMode: 'everyone',
+    listMode: 'whitelist',
     playerIds: [],
     onlyWhenJoinMe: false,
     requireConfirmedLocation: true,
-    cooldownSeconds: DEFAULT_COOLDOWN_SECONDS
+    cooldownSeconds: DEFAULT_COOLDOWN_SECONDS,
+    acceptMessageEnabled: false,
+    acceptInviteRequestMessage: '',
+    declineMessageEnabled: false,
+    declineInviteRequestMessage: '',
+    declineInviteMessage: '',
+    onlyBelowPlayerCountEnabled: false,
+    onlyBelowPlayerCount: 2
   }
 }
 
 function normalizeConfig(raw: Partial<AutoInviterConfig> | null | undefined): AutoInviterConfig {
   const base = defaultConfig()
   const input = raw && typeof raw === 'object' ? raw : {}
+  // 'everyone' was removed: an empty whitelist now means nobody, so a config
+  // saved under the old mode falls back to the default rather than silently
+  // allowing every player.
   const listMode: InviteListMode =
-    input.listMode === 'whitelist' || input.listMode === 'blacklist' ? input.listMode : base.listMode
+    input.listMode === 'blacklist' ? 'blacklist' : 'whitelist'
   const onInviteRequest: InviteRequestAction =
     input.onInviteRequest === 'off' || input.onInviteRequest === 'decline'
       ? input.onInviteRequest
       : base.onInviteRequest
   const onInvite: InviteAction = input.onInvite === 'decline' ? 'decline' : 'off'
   const cooldown = Number(input.cooldownSeconds)
+  const playerCount = Number(input.onlyBelowPlayerCount)
   return {
     ...base,
     ...input,
@@ -138,7 +161,22 @@ function normalizeConfig(raw: Partial<AutoInviterConfig> | null | undefined): Au
       : [],
     onlyWhenJoinMe: input.onlyWhenJoinMe === true,
     requireConfirmedLocation: input.requireConfirmedLocation !== false,
-    cooldownSeconds: Number.isFinite(cooldown) && cooldown >= 0 ? Math.min(cooldown, 86_400) : base.cooldownSeconds
+    cooldownSeconds: Number.isFinite(cooldown) && cooldown >= 0 ? Math.min(cooldown, 86_400) : base.cooldownSeconds,
+    acceptMessageEnabled: input.acceptMessageEnabled === true,
+    acceptInviteRequestMessage: typeof input.acceptInviteRequestMessage === 'string'
+      ? input.acceptInviteRequestMessage.slice(0, 64)
+      : '',
+    declineMessageEnabled: input.declineMessageEnabled === true,
+    declineInviteRequestMessage: typeof input.declineInviteRequestMessage === 'string'
+      ? input.declineInviteRequestMessage.slice(0, 64)
+      : '',
+    declineInviteMessage: typeof input.declineInviteMessage === 'string'
+      ? input.declineInviteMessage.slice(0, 64)
+      : '',
+    onlyBelowPlayerCountEnabled: input.onlyBelowPlayerCountEnabled === true,
+    onlyBelowPlayerCount: Number.isFinite(playerCount) && playerCount >= 1
+      ? Math.min(Math.floor(playerCount), 100)
+      : base.onlyBelowPlayerCount
   }
 }
 
@@ -151,6 +189,13 @@ class AutoInviter {
   private handledNotifications = new Set<string>()
   private onUpdate: ((payload: unknown) => void) | null = null
   private lastAvatarChangeTime = 0
+  /**
+   * VRChat invite messages live in fixed slots per message type and each slot
+   * has a 60-minute cooldown after an edit. Caching the slot list means a
+   * repeated message reuses its slot instead of burning a fresh one.
+   */
+  private inviteMessageCache = new Map<string, Array<{ slot: number, message: string, canUpdateAt: number }>>()
+  private playerCountCache: { location: string, count: number, at: number } | null = null
 
   constructor() {
     this.config = normalizeConfig(configManager.getAutoInviterConfig() as Partial<AutoInviterConfig>)
@@ -336,6 +381,11 @@ class AutoInviter {
       this.record({ kind: 'requestInvite', outcome: 'skipped', userId: senderUserId, displayName, detail: gate })
       return
     }
+    const countGate = await this.playerCountGate()
+    if (countGate) {
+      this.record({ kind: 'requestInvite', outcome: 'skipped', userId: senderUserId, displayName, detail: countGate })
+      return
+    }
     if (action === 'decline') {
       await this.decline(notification.id ?? '', senderUserId, displayName, 'requestInvite')
       return
@@ -359,6 +409,11 @@ class AutoInviter {
       this.record({ kind: 'invite', outcome: 'skipped', userId: senderUserId, displayName, detail: gate })
       return
     }
+    const countGate = await this.playerCountGate()
+    if (countGate) {
+      this.record({ kind: 'invite', outcome: 'skipped', userId: senderUserId, displayName, detail: countGate })
+      return
+    }
     await this.decline(notification.id ?? '', senderUserId, displayName, 'invite')
   }
 
@@ -366,11 +421,9 @@ class AutoInviter {
 
   /** Returns why the sender should be ignored, or null to proceed. */
   private gateReason(senderUserId: string): string | null {
-    if (this.config.listMode !== 'everyone') {
-      const listed = this.config.playerIds.includes(senderUserId)
-      if (this.config.listMode === 'whitelist' && !listed) return 'Not on the allow list'
-      if (this.config.listMode === 'blacklist' && listed) return 'On the block list'
-    }
+    const listed = this.config.playerIds.includes(senderUserId)
+    if (this.config.listMode === 'whitelist' && !listed) return 'Not on the allow list'
+    if (this.config.listMode === 'blacklist' && listed) return 'On the block list'
     if (this.config.onlyWhenJoinMe) {
       const status = this.api?.getCurrentUserStatus().status ?? null
       if (status !== 'join me') return 'Your status is not Join Me'
@@ -381,6 +434,106 @@ class AutoInviter {
       return `Cooldown, ${wait}s left for this person`
     }
     return null
+  }
+
+  /**
+   * The player-count condition needs the instance's user count, which only the
+   * API knows. Checked after the cheap gates so a blocked sender never costs a
+   * request. Returns a reason when the instance is too full, or null to go on.
+   */
+  private async playerCountGate(): Promise<string | null> {
+    if (!this.config.onlyBelowPlayerCountEnabled) return null
+    const current = vrchatLocation.get()
+    if (!current.location || !current.parsed) return null
+    const count = await this.fetchPlayerCount(current.location)
+    if (count === null) return null
+    if (count >= this.config.onlyBelowPlayerCount) {
+      return `Instance has ${count} players (limit ${this.config.onlyBelowPlayerCount})`
+    }
+    return null
+  }
+
+  private async fetchPlayerCount(location: string): Promise<number | null> {
+    const cached = this.playerCountCache
+    if (cached && cached.location === location && Date.now() - cached.at < PLAYER_COUNT_TTL_MS) {
+      return cached.count
+    }
+    const client = this.api?.getApiClient() as {
+      getInstance?: (args: { path: { worldId: string, instanceId: string } }) => Promise<{ data?: { userCount?: number } }>
+    } | null
+    if (!client?.getInstance) return null
+    const parsed = vrchatLocation.get().parsed
+    if (!parsed?.worldId || !parsed.instanceId) return null
+    try {
+      const result = await client.getInstance({
+        path: { worldId: parsed.worldId, instanceId: parsed.instanceId }
+      })
+      const count = result?.data?.userCount
+      if (typeof count !== 'number' || !Number.isFinite(count)) return null
+      this.playerCountCache = { location, count, at: Date.now() }
+      return count
+    } catch (error) {
+      debug.warn(`[AutoInviter] Instance lookup failed: ${(error as Error).message}`)
+      return null
+    }
+  }
+
+  /**
+   * Finds or allocates a VRChat invite-message slot holding `message`.
+   *
+   * VRChat stores invite messages in numbered slots per type and refuses an
+   * edit for 60 minutes after the last one. Reusing a slot that already holds
+   * the same text is the only way to send a message twice in an hour, so the
+   * slot list is cached and matched by text first.
+   *
+   * Returns undefined when no slot can be allocated — the caller then sends
+   * the invite without a message rather than failing the whole action.
+   */
+  private async ensureInviteMessageSlot(
+    type: 'message' | 'response' | 'requestResponse',
+    message: string
+  ): Promise<number | undefined> {
+    const text = message.trim().replace(/\s+/g, ' ').slice(0, 64)
+    if (!text) return undefined
+    const userId = this.api?.getCurrentUserId()
+    const client = this.api?.getApiClient() as {
+      getInviteMessages?: (args: { path: { userId: string, messageType: string } }) => Promise<{ data?: unknown }>
+      updateInviteMessage?: (args: { path: { userId: string, messageType: string, slot: number }, body: { message: string } }) => Promise<{ data?: unknown }>
+    } | null
+    if (!userId || !client?.getInviteMessages || !client?.updateInviteMessage) return undefined
+    const cacheKey = `${userId}:${type}`
+    const readSlots = (rows: unknown): Array<{ slot: number, message: string, canUpdateAt: number }> => {
+      if (!Array.isArray(rows)) return []
+      return rows
+        .filter((row: any) => typeof row?.slot === 'number')
+        .map((row: any) => ({
+          slot: row.slot,
+          message: typeof row.message === 'string' ? row.message : '',
+          canUpdateAt: Date.now() + Math.max(0, Number(row.remainingCooldownMinutes) || 0) * 60_000
+        }))
+    }
+    try {
+      let slots = this.inviteMessageCache.get(cacheKey)
+      if (!slots) {
+        const listed = await client.getInviteMessages({ path: { userId, messageType: type } })
+        slots = readSlots(listed?.data)
+        this.inviteMessageCache.set(cacheKey, slots)
+      }
+      const existing = slots.find((entry) => entry.message === text)
+      if (existing) return existing.slot
+      const free = [...slots].sort((a, b) => b.slot - a.slot).find((entry) => Date.now() >= entry.canUpdateAt)
+      if (!free) return undefined
+      const updated = await client.updateInviteMessage({
+        path: { userId, messageType: type, slot: free.slot },
+        body: { message: text }
+      })
+      const refreshed = readSlots(updated?.data)
+      if (refreshed.length > 0) this.inviteMessageCache.set(cacheKey, refreshed)
+      return free.slot
+    } catch (error) {
+      debug.warn(`[AutoInviter] Could not allocate an invite message slot: ${(error as Error).message}`)
+      return undefined
+    }
   }
 
   // --- actions ---
@@ -426,11 +579,16 @@ class AutoInviter {
     }
     try {
       this.lastActionAt = Date.now()
+      const messageSlot = this.config.acceptMessageEnabled
+        ? await this.ensureInviteMessageSlot('message', this.config.acceptInviteRequestMessage)
+        : undefined
       await client.inviteUser({
         path: { userId: senderUserId },
         // The instance string is passed through verbatim: VRChat expects the
         // qualifiers (region, group, groupAccessType) to be present.
-        body: { instanceId: current.location }
+        body: messageSlot === undefined
+          ? { instanceId: current.location }
+          : { instanceId: current.location, messageSlot }
       })
       this.lastInviteByUser.set(senderUserId, Date.now())
       this.record({ kind: 'requestInvite', outcome: 'invited', userId: senderUserId, displayName, detail: '' })
@@ -460,9 +618,19 @@ class AutoInviter {
     try {
       this.lastActionAt = Date.now()
       // Slot 0 is the empty response slot. A custom message needs a slot
-      // allocated per recipient, which is a separate rate-limited call and is
-      // not worth it for a decline.
-      await client.respondInvite({ path: { notificationId }, body: { responseSlot: 0 } })
+      // allocated per message type, which is a separate rate-limited call.
+      let responseSlot = 0
+      if (this.config.declineMessageEnabled) {
+        const message = kind === 'invite'
+          ? this.config.declineInviteMessage
+          : this.config.declineInviteRequestMessage
+        const slot = await this.ensureInviteMessageSlot(
+          kind === 'invite' ? 'response' : 'requestResponse',
+          message
+        )
+        if (slot !== undefined) responseSlot = slot
+      }
+      await client.respondInvite({ path: { notificationId }, body: { responseSlot } })
       // Answering does not clear it from the VRChat UI; hiding it does.
       await client.deleteNotification?.({ path: { notificationId } }).catch(() => { /* best effort */ })
       this.record({ kind, outcome: 'declined', userId: senderUserId, displayName, detail: '' })
@@ -487,6 +655,8 @@ class AutoInviter {
     this.log = []
     this.lastInviteByUser.clear()
     this.handledNotifications.clear()
+    this.inviteMessageCache.clear()
+    this.playerCountCache = null
     debug.info('[AutoInviter] Container closed')
   }
 }

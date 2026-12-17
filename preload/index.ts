@@ -200,6 +200,8 @@ const api = {
   autoInviterGetLocation: () => ipcRenderer.invoke('autoinviter-get-location'),
   autoInviterUpdateConfig: (patch: any) => ipcRenderer.invoke('autoinviter-update-config', patch),
   autoInviterClearLog: () => ipcRenderer.invoke('autoinviter-clear-log'),
+  autoInviterGetAutostart: () => ipcRenderer.invoke('autoinviter-get-autostart'),
+  autoInviterSetAutostart: (enabled: boolean) => ipcRenderer.invoke('autoinviter-set-autostart', enabled),
   // Calendar API
   calendarFetch: () => ipcRenderer.invoke('calendar-fetch'),
   calendarGetStatus: () => ipcRenderer.invoke('calendar-get-status'),

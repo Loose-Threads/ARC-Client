@@ -216,7 +216,7 @@ describe('auto-inviter decisions', () => {
 
   test('a request for an invite sends an invite naming the current instance verbatim', async () => {
     const { container, invites } = createContainer()
-    container.updateConfig({ enabled: true, onInviteRequest: 'invite' })
+    container.updateConfig({ enabled: true, onInviteRequest: 'invite', listMode: 'blacklist' })
     await container.handleNotification({
       id: 'notif_1',
       type: 'requestInvite',
@@ -230,7 +230,7 @@ describe('auto-inviter decisions', () => {
 
   test('a received invite is only ever declined, never invited back', async () => {
     const { container, invites, declines } = createContainer()
-    container.updateConfig({ enabled: true, onInvite: 'decline' })
+    container.updateConfig({ enabled: true, onInvite: 'decline', listMode: 'blacklist' })
     await container.handleNotification({
       id: 'notif_2',
       type: 'invite',
@@ -244,7 +244,7 @@ describe('auto-inviter decisions', () => {
 
   test('a log-only location is not invited from by default', async () => {
     const { container, invites } = createContainer({ confirmed: false })
-    container.updateConfig({ enabled: true, onInviteRequest: 'invite' })
+    container.updateConfig({ enabled: true, onInviteRequest: 'invite', listMode: 'blacklist' })
     await container.handleNotification({
       id: 'notif_3',
       type: 'requestInvite',
@@ -262,7 +262,8 @@ describe('auto-inviter decisions', () => {
     container.updateConfig({
       enabled: true,
       onInviteRequest: 'invite',
-      requireConfirmedLocation: false
+      requireConfirmedLocation: false,
+      listMode: 'blacklist'
     })
     await container.handleNotification({
       id: 'notif_4',
@@ -275,7 +276,7 @@ describe('auto-inviter decisions', () => {
 
   test('a replayed notification does not produce a second invite', async () => {
     const { container, invites } = createContainer()
-    container.updateConfig({ enabled: true, onInviteRequest: 'invite', cooldownSeconds: 0 })
+    container.updateConfig({ enabled: true, onInviteRequest: 'invite', cooldownSeconds: 0, listMode: 'blacklist' })
     const notification = {
       id: 'notif_5',
       type: 'requestInvite',
@@ -323,9 +324,28 @@ describe('auto-inviter decisions', () => {
     assert.match(container.getStatus().log[0].detail, /block list/i)
   })
 
+  test('the removed everyone mode falls back to the whitelist', () => {
+    const { container } = createContainer()
+    container.updateConfig({ listMode: 'everyone' })
+    assert.equal(container.getConfig().listMode, 'whitelist')
+  })
+
+  test('an empty whitelist blocks everyone', async () => {
+    const { container, invites } = createContainer()
+    container.updateConfig({ enabled: true, onInviteRequest: 'invite', listMode: 'whitelist', playerIds: [] })
+    await container.handleNotification({
+      id: 'notif_empty',
+      type: 'requestInvite',
+      senderUserId: 'usr_friend',
+      senderUsername: 'Friend'
+    })
+    assert.equal(invites.length, 0)
+    assert.match(container.getStatus().log[0].detail, /allow list/i)
+  })
+
   test('onlyWhenJoinMe ignores requests while the status is something else', async () => {
     const { container, invites } = createContainer()
-    container.updateConfig({ enabled: true, onInviteRequest: 'invite', onlyWhenJoinMe: true })
+    container.updateConfig({ enabled: true, onInviteRequest: 'invite', onlyWhenJoinMe: true, listMode: 'blacklist' })
     await container.handleNotification({
       id: 'notif_8',
       type: 'requestInvite',
@@ -338,7 +358,7 @@ describe('auto-inviter decisions', () => {
 
   test('the per-player cooldown stops a repeat request', async () => {
     const { container, invites } = createContainer()
-    container.updateConfig({ enabled: true, onInviteRequest: 'invite', cooldownSeconds: 60 })
+    container.updateConfig({ enabled: true, onInviteRequest: 'invite', cooldownSeconds: 60, listMode: 'blacklist' })
     await container.handleNotification({
       id: 'notif_9',
       type: 'requestInvite',
@@ -357,13 +377,138 @@ describe('auto-inviter decisions', () => {
 
   test('non-invite notification types are ignored entirely', async () => {
     const { container, invites, declines } = createContainer()
-    container.updateConfig({ enabled: true, onInviteRequest: 'invite', onInvite: 'decline' })
+    container.updateConfig({ enabled: true, onInviteRequest: 'invite', onInvite: 'decline', listMode: 'blacklist' })
     for (const type of ['friendRequest', 'message', 'group.invite', 'instance.closed']) {
       await container.handleNotification({ id: `n_${type}`, type, senderUserId: 'usr_x' })
     }
     assert.equal(invites.length, 0)
     assert.equal(declines.length, 0)
     assert.equal(container.getStatus().log.length, 0)
+  })
+
+  test('the player-count condition skips when the instance is at the limit', async () => {
+    const { container, invites } = createContainer()
+    container.updateConfig({
+      enabled: true,
+      onInviteRequest: 'invite',
+      listMode: 'blacklist',
+      onlyBelowPlayerCountEnabled: true,
+      onlyBelowPlayerCount: 2
+    })
+    container.attach({
+      isAuthenticated: () => true,
+      getCurrentUserStatus: () => ({ status: 'active', statusDescription: null }),
+      getCurrentUserId: () => 'usr_self',
+      getApiClient: () => ({
+        inviteUser: async args => { invites.push(args); return {} },
+        getInstance: async () => ({ data: { userCount: 5 } })
+      })
+    })
+    await container.handleNotification({
+      id: 'notif_count',
+      type: 'requestInvite',
+      senderUserId: 'usr_friend',
+      senderUsername: 'Friend'
+    })
+    assert.equal(invites.length, 0)
+    assert.match(container.getStatus().log[0].detail, /players/i)
+  })
+
+  test('the player-count condition allows an invite below the limit', async () => {
+    const { container, invites } = createContainer()
+    container.updateConfig({
+      enabled: true,
+      onInviteRequest: 'invite',
+      listMode: 'blacklist',
+      onlyBelowPlayerCountEnabled: true,
+      onlyBelowPlayerCount: 5
+    })
+    container.attach({
+      isAuthenticated: () => true,
+      getCurrentUserStatus: () => ({ status: 'active', statusDescription: null }),
+      getCurrentUserId: () => 'usr_self',
+      getApiClient: () => ({
+        inviteUser: async args => { invites.push(args); return {} },
+        getInstance: async () => ({ data: { userCount: 2 } })
+      })
+    })
+    await container.handleNotification({
+      id: 'notif_count_ok',
+      type: 'requestInvite',
+      senderUserId: 'usr_friend',
+      senderUsername: 'Friend'
+    })
+    assert.equal(invites.length, 1)
+  })
+
+  test('an accept message allocates a slot and passes it to inviteUser', async () => {
+    const { container, invites } = createContainer()
+    const updates = []
+    container.updateConfig({
+      enabled: true,
+      onInviteRequest: 'invite',
+      listMode: 'blacklist',
+      acceptMessageEnabled: true,
+      acceptInviteRequestMessage: 'On my way!'
+    })
+    container.attach({
+      isAuthenticated: () => true,
+      getCurrentUserStatus: () => ({ status: 'active', statusDescription: null }),
+      getCurrentUserId: () => 'usr_self',
+      getApiClient: () => ({
+        inviteUser: async args => { invites.push(args); return {} },
+        getInviteMessages: async () => ({
+          data: [{ slot: 0, message: '', remainingCooldownMinutes: 0 }]
+        }),
+        updateInviteMessage: async args => {
+          updates.push(args)
+          return { data: [{ slot: args.path.slot, message: args.body.message, remainingCooldownMinutes: 60 }] }
+        }
+      })
+    })
+    await container.handleNotification({
+      id: 'notif_msg',
+      type: 'requestInvite',
+      senderUserId: 'usr_friend',
+      senderUsername: 'Friend'
+    })
+    assert.equal(updates.length, 1)
+    assert.equal(updates[0].body.message, 'On my way!')
+    assert.equal(invites[0].body.messageSlot, 0)
+  })
+
+  test('a decline message uses the response slot', async () => {
+    const { container, declines } = createContainer()
+    container.updateConfig({
+      enabled: true,
+      onInvite: 'decline',
+      listMode: 'blacklist',
+      declineMessageEnabled: true,
+      declineInviteMessage: 'Busy right now'
+    })
+    container.attach({
+      isAuthenticated: () => true,
+      getCurrentUserStatus: () => ({ status: 'active', statusDescription: null }),
+      getCurrentUserId: () => 'usr_self',
+      getApiClient: () => ({
+        respondInvite: async args => { declines.push(args); return {} },
+        deleteNotification: async () => ({}),
+        getInviteMessages: async () => ({
+          data: [{ slot: 0, message: '', remainingCooldownMinutes: 0 }]
+        }),
+        updateInviteMessage: async args => ({
+          data: [{ slot: args.path.slot, message: args.body.message, remainingCooldownMinutes: 60 }]
+        })
+      })
+    })
+    await container.handleNotification({
+      id: 'notif_decline_msg',
+      type: 'invite',
+      senderUserId: 'usr_friend',
+      senderUsername: 'Friend'
+    })
+    assert.equal(declines.length, 1)
+    assert.equal(declines[0].body.responseSlot, 0)
   })
 })
 

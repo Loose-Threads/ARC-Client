@@ -2459,6 +2459,28 @@ ipcMain.handle('autoinviter-clear-log', async () => {
   if (!autoInviterContainer) return { success: false, error: 'Not initialized' }
   return autoInviterContainer.clearLog()
 })
+ipcMain.handle('autoinviter-get-autostart', () => {
+  try {
+    const appSettings = configManager.getAppSettings()
+    return { enabled: appSettings.autoInviterAutostart || false }
+  } catch (error: any) {
+    debug.error(`Failed to get Auto-Inviter autostart setting: ${error.message}`)
+    return { enabled: false }
+  }
+})
+ipcMain.handle('autoinviter-set-autostart', (_event, enabled: boolean) => {
+  try {
+    const result = configManager.updateAppSettings({ autoInviterAutostart: enabled })
+    if (result) {
+      debug.info(`Auto-Inviter autostart ${enabled ? 'enabled' : 'disabled'}`)
+      return { success: true, enabled }
+    }
+    throw new Error('Failed to save autostart setting')
+  } catch (error: any) {
+    debug.error(`Failed to set Auto-Inviter autostart: ${error.message}`)
+    return { success: false, error: error.message }
+  }
+})
 // Calendar IPC handlers
 ipcMain.handle('calendar-fetch', async () => {
   if (!calendarContainer) return { success: false, error: 'Not initialized' }
@@ -2886,6 +2908,12 @@ app.whenReady().then(async () => {
     }
   })
   autoInviterContainer.attach(vrchatApiContainer)
+  // Auto-start: the persisted toggle switches the automation on at launch,
+  // mirroring the other modules' autostart settings.
+  if (configManager.getAppSettings().autoInviterAutostart && !autoInviterContainer.getConfig().enabled) {
+    debug.info('Starting Auto-Inviter based on autostart setting...')
+    autoInviterContainer.updateConfig({ enabled: true })
+  }
   vrchatLocation.setChangeCallback(() => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('autoinviter-update', autoInviterContainer.getStatus())
