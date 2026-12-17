@@ -1,12 +1,12 @@
 // ====
 // AutoInviterPage state factory — sibling script module for AutoInviterPage.vue.
-// Owns banner labels, the player-id draft input and derived list state.
-// Shared cross-page state lives in composables/useAutoInviter.ts.
+// Owns banner labels, the player picker (search + manual id) and derived list
+// state. Shared cross-page state lives in composables/useAutoInviter.ts.
 // Call createAutoInviterPageState() once from <script setup>.
 // ====
 import { computed, ref } from 'vue'
 import { useAutoInviter } from '../composables/useAutoInviter'
-import type { InviteListMode, InviteLogEntry } from '../composables/useAutoInviter'
+import type { InviteListMode, InviteLogEntry, VrchatUserResult } from '../composables/useAutoInviter'
 
 const SOURCE_LABELS: Record<string, string> = {
   api: 'VRChat API',
@@ -25,10 +25,21 @@ const ACCESS_LABELS: Record<string, string> = {
   'group+': 'Group+'
 }
 
+const SEARCH_DEBOUNCE_MS = 350
+
 export function createAutoInviterPageState() {
-  const { config, log, location, authenticated, currentStatus, refresh, updateConfig, clearLog } = useAutoInviter()
+  const { config, log, location, authenticated, currentStatus, refresh, updateConfig, clearLog, searchUsers, loadFriends } = useAutoInviter()
   const playerDraft = ref('')
   const playerInputError = ref('')
+  const userSearchQuery = ref('')
+  const userSearchResults = ref<VrchatUserResult[]>([])
+  const userSearchBusy = ref(false)
+  const userSearchError = ref('')
+  const friends = ref<VrchatUserResult[]>([])
+  const friendsLoaded = ref(false)
+  const friendsBusy = ref(false)
+  const friendsError = ref('')
+  let searchTimer: ReturnType<typeof setTimeout> | null = null
 
   const isEnabled = computed(() => config.value.enabled)
 
@@ -94,6 +105,48 @@ export function createAutoInviterPageState() {
 
   const sortedLog = computed<InviteLogEntry[]>(() => [...log.value].sort((a, b) => b.at - a.at))
 
+  /**
+   * The loaded friends list narrowed by the same query the user types into the
+   * search box, so one input drives both "pick a friend" and "find a stranger".
+   */
+  const filteredFriends = computed<VrchatUserResult[]>(() => {
+    const query = userSearchQuery.value.trim().toLowerCase()
+    if (!query) return friends.value
+    return friends.value.filter((friend) => friend.displayName.toLowerCase().includes(query))
+  })
+
+  const friendsSummary = computed(() => {
+    if (friendsBusy.value) return 'Loading friends…'
+    if (friendsError.value) return friendsError.value
+    if (!friendsLoaded.value) return 'Load your VRChat friends to pick from them.'
+    if (friends.value.length === 0) return 'Your friends list is empty.'
+    return `${friends.value.length} friend${friends.value.length === 1 ? '' : 's'} loaded`
+  })
+
+  /**
+   * Display names learned from the activity log and the current search, so a
+   * chip can show a name instead of a raw usr_ id once that player is known.
+   */
+  const knownNames = computed<Record<string, string>>(() => {
+    const names: Record<string, string> = {}
+    for (const friend of friends.value) {
+      if (friend.id && friend.displayName) names[friend.id] = friend.displayName
+    }
+    for (const user of userSearchResults.value) {
+      if (user.id && user.displayName) names[user.id] = user.displayName
+    }
+    // The log records the name VRChat reported for an actual interaction, so it
+    // wins over a search hit for the same id.
+    for (const entry of log.value) {
+      if (entry.userId && entry.displayName) names[entry.userId] = entry.displayName
+    }
+    return names
+  })
+
+  function playerLabel(playerId: string): string {
+    return knownNames.value[playerId] || playerId
+  }
+
   function formatTime(at: number): string {
     if (!at) return '--:--'
     return new Date(at).toLocaleTimeString()
@@ -128,6 +181,66 @@ export function createAutoInviterPageState() {
     await updateConfig({ playerIds: [...config.value.playerIds, raw] })
   }
 
+  async function addUserFromSearch(user: VrchatUserResult) {
+    if (!user?.id) return
+    if (config.value.playerIds.includes(user.id)) {
+      playerInputError.value = `${user.displayName || user.id} is already in the list.`
+      return
+    }
+    playerInputError.value = ''
+    userSearchQuery.value = ''
+    userSearchResults.value = []
+    await updateConfig({ playerIds: [...config.value.playerIds, user.id] })
+  }
+
+  async function runUserSearch() {
+    const query = userSearchQuery.value.trim()
+    if (!query) {
+      userSearchResults.value = []
+      userSearchError.value = ''
+      return
+    }
+    userSearchBusy.value = true
+    userSearchError.value = ''
+    try {
+      const results = await searchUsers(query)
+      userSearchResults.value = results
+      if (results.length === 0) userSearchError.value = 'No VRChat users matched that name.'
+    } catch (error) {
+      userSearchResults.value = []
+      userSearchError.value = (error as Error).message || 'Search failed.'
+    } finally {
+      userSearchBusy.value = false
+    }
+  }
+
+  function handleSearchInput() {
+    if (searchTimer) clearTimeout(searchTimer)
+    searchTimer = setTimeout(() => { void runUserSearch() }, SEARCH_DEBOUNCE_MS)
+  }
+
+  function clearSearch() {
+    if (searchTimer) clearTimeout(searchTimer)
+    userSearchQuery.value = ''
+    userSearchResults.value = []
+    userSearchError.value = ''
+  }
+
+  async function runLoadFriends() {
+    if (friendsBusy.value) return
+    friendsBusy.value = true
+    friendsError.value = ''
+    try {
+      friends.value = await loadFriends()
+      friendsLoaded.value = true
+    } catch (error) {
+      friends.value = []
+      friendsError.value = (error as Error).message || 'Could not load the friends list.'
+    } finally {
+      friendsBusy.value = false
+    }
+  }
+
   async function removePlayerId(playerId: string) {
     await updateConfig({ playerIds: config.value.playerIds.filter((id) => id !== playerId) })
   }
@@ -143,6 +256,16 @@ export function createAutoInviterPageState() {
     currentStatus,
     playerDraft,
     playerInputError,
+    userSearchQuery,
+    userSearchResults,
+    userSearchBusy,
+    userSearchError,
+    friends,
+    friendsLoaded,
+    friendsBusy,
+    friendsError,
+    filteredFriends,
+    friendsSummary,
     isEnabled,
     locationTitle,
     locationSubtitle,
@@ -157,9 +280,14 @@ export function createAutoInviterPageState() {
     updateConfig,
     setListMode,
     addPlayerId,
+    addUserFromSearch,
+    handleSearchInput,
+    clearSearch,
+    runLoadFriends,
     removePlayerId,
     handleClearLog,
     formatTime,
-    outcomeLabel
+    outcomeLabel,
+    playerLabel
   }
 }

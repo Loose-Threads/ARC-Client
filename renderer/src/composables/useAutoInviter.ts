@@ -57,6 +57,13 @@ export interface AutoInviterStatus {
   currentStatus: string | null
 }
 
+export interface VrchatUserResult {
+  id: string
+  displayName: string
+  isFriend: boolean
+  status: string | null
+}
+
 export const DEFAULT_CONFIG: AutoInviterConfig = {
   enabled: false,
   onInviteRequest: 'invite',
@@ -110,6 +117,29 @@ export function useAutoInviter() {
     log.value = []
   }
 
+  /**
+   * Search VRChat users by display name so the player filter can be built by
+   * picking a person instead of pasting a usr_ id. Returns an empty list when
+   * the API is not signed in or the query is blank.
+   */
+  async function searchUsers(query: string): Promise<VrchatUserResult[]> {
+    const trimmed = query.trim()
+    if (!trimmed) return []
+    const result = await api.vrchatApiSearchUsers(trimmed, 10)
+    if (!result?.success || !Array.isArray(result.users)) return []
+    return result.users
+  }
+
+  /**
+   * Loads the signed-in user's full friends list for the player picker.
+   * Throws with the API's message so the page can show why it failed.
+   */
+  async function loadFriends(): Promise<VrchatUserResult[]> {
+    const result = await api.vrchatApiGetFriends()
+    if (!result?.success) throw new Error(result?.error || 'Could not load the friends list.')
+    return Array.isArray(result.users) ? result.users : []
+  }
+
   let unsubUpdate: (() => void) | null = null
 
   onMounted(() => {
@@ -131,6 +161,8 @@ export function useAutoInviter() {
     currentStatus,
     refresh,
     updateConfig,
-    clearLog
+    clearLog,
+    searchUsers,
+    loadFriends
   }
 }
