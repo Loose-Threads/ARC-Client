@@ -32,6 +32,13 @@ export class NotificationTransport {
   private reconnectAttempts = 0
   private pongReceived = true
   private active = false
+  /**
+   * The overlay app is normally closed, so ECONNREFUSED is the expected
+   * state rather than a fault. The health check retries every 15s, which
+   * would print the same error forever; log it once per outage and reset
+   * the flag when a connection succeeds.
+   */
+  private loggedOutage = false
   connected = false
   constructor(private readonly options: TransportOptions) {}
   private get label(): string {
@@ -83,6 +90,7 @@ export class NotificationTransport {
       ws.on('open', () => {
         this.reconnectAttempts = 0
         this.pongReceived = true
+        this.loggedOutage = false
         this.startPing()
         debug.info(`${this.label} connected`)
         this.setConnected(true)
@@ -95,11 +103,19 @@ export class NotificationTransport {
       })
       ws.on('error', (error: Error) => {
         // ECONNREFUSED is the normal state while the overlay app is closed.
-        debug.info(`${this.label} socket error: ${error.message}`)
+        // Log the outage once; the health check retries every 15s and would
+        // otherwise repeat the same line for as long as the app is shut.
+        if (!this.loggedOutage) {
+          this.loggedOutage = true
+          debug.info(`${this.label} not reachable (${error.message}) — will keep retrying`)
+        }
         this.setConnected(false)
       })
     } catch (error) {
-      debug.warn(`${this.label} connect failed: ${(error as Error).message}`)
+      if (!this.loggedOutage) {
+        this.loggedOutage = true
+        debug.warn(`${this.label} connect failed: ${(error as Error).message}`)
+      }
       this.setConnected(false)
       if (this.active) this.scheduleReconnect()
     }
@@ -126,6 +142,9 @@ export class NotificationTransport {
     }
     this.disposeSocket()
     this.reconnectAttempts = 0
+    // A deliberate stop or port change starts a fresh outage, so the next
+    // failure is worth reporting again.
+    this.loggedOutage = false
     this.setConnected(false)
   }
   private scheduleReconnect(): void {
