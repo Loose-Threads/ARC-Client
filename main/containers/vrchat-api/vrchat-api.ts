@@ -837,6 +837,86 @@ class VRChatAPIContainer {
   }
 
   /**
+   * Searches VRChat users by display name. Used by the auto-inviter's player
+   * filter so a user can be picked by name instead of pasting a usr_ id.
+   *
+   * Returns a trimmed list — the caller only needs id + displayName to build
+   * a picker, and the full LimitedUserSearch payload is large.
+   */
+  async searchUsers(query: string, limit = 10): Promise<{
+    success: boolean
+    users?: Array<{ id: string, displayName: string, isFriend: boolean, status: string | null }>
+    error?: string
+  }> {
+    if (!this.authenticated || !this.apiClient) {
+      return { success: false, error: 'Not authenticated' }
+    }
+    const search = typeof query === 'string' ? query.trim() : ''
+    if (!search) return { success: true, users: [] }
+    try {
+      const result = await this.apiClient.searchUsers({
+        query: { search, n: Math.min(Math.max(limit, 1), 25) }
+      })
+      const rows = Array.isArray(result?.data) ? result.data : []
+      return {
+        success: true,
+        users: rows.map((user: any) => ({
+          id: typeof user?.id === 'string' ? user.id : '',
+          displayName: typeof user?.displayName === 'string' ? user.displayName : '',
+          isFriend: user?.isFriend === true,
+          status: typeof user?.status === 'string' ? user.status : null
+        })).filter((user: { id: string }) => user.id.startsWith('usr_'))
+      }
+    } catch (error: unknown) {
+      return { success: false, error: (error as Error).message }
+    }
+  }
+
+  /**
+   * Loads the full friends list. Used by the auto-inviter's player picker so
+   * a whitelist/blacklist can be built from people the user already knows
+   * instead of typing names one at a time.
+   *
+   * VRChat returns friends in pages of at most 100, so this walks the pages
+   * until a short page comes back. Capped at 10 pages (1000 friends) so a
+   * huge list cannot spin forever.
+   */
+  async getFriends(): Promise<{
+    success: boolean
+    users?: Array<{ id: string, displayName: string, isFriend: boolean, status: string | null }>
+    error?: string
+  }> {
+    if (!this.authenticated || !this.apiClient) {
+      return { success: false, error: 'Not authenticated' }
+    }
+    const PAGE_SIZE = 100
+    const MAX_PAGES = 10
+    try {
+      const users: Array<{ id: string, displayName: string, isFriend: boolean, status: string | null }> = []
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const result = await this.apiClient.getFriends({
+          query: { n: PAGE_SIZE, offset: page * PAGE_SIZE, offline: true }
+        })
+        const rows = Array.isArray(result?.data) ? result.data : []
+        for (const user of rows) {
+          if (typeof user?.id !== 'string' || !user.id.startsWith('usr_')) continue
+          users.push({
+            id: user.id,
+            displayName: typeof user.displayName === 'string' ? user.displayName : '',
+            isFriend: true,
+            status: typeof user.status === 'string' ? user.status : null
+          })
+        }
+        if (rows.length < PAGE_SIZE) break
+      }
+      users.sort((a, b) => a.displayName.localeCompare(b.displayName))
+      return { success: true, users }
+    } catch (error: unknown) {
+      return { success: false, error: (error as Error).message }
+    }
+  }
+
+  /**
    * Returns the API client for making additional API calls.
    */
   getApiClient(): unknown {

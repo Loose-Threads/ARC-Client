@@ -183,6 +183,8 @@ const api = {
   vrchatApiLogout: () => ipcRenderer.invoke('vrchatapi-logout'),
   vrchatApiRestoreSession: () => ipcRenderer.invoke('vrchatapi-restore-session'),
   vrchatApiGetStats: () => ipcRenderer.invoke('vrchatapi-get-stats'),
+  vrchatApiSearchUsers: (query: string, limit?: number) => ipcRenderer.invoke('vrchatapi-search-users', query, limit),
+  vrchatApiGetFriends: () => ipcRenderer.invoke('vrchatapi-get-friends'),
   // AutoStatus API
   autoStatusGetConfig: () => ipcRenderer.invoke('autostatus-get-config'),
   autoStatusGetStatus: () => ipcRenderer.invoke('autostatus-get-status'),

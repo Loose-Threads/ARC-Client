@@ -2380,6 +2380,28 @@ ipcMain.handle('vrchatapi-get-stats', async () => {
     return { success: false, error: error.message }
   }
 })
+ipcMain.handle('vrchatapi-search-users', async (_event, query: string, limit?: number) => {
+  try {
+    if (!vrchatApiContainer) {
+      return { success: false, error: 'VRChat API container not initialized' }
+    }
+    return await vrchatApiContainer.searchUsers(query, limit)
+  } catch (error: any) {
+    debug.error(`VRChat API user search error: ${error.message}`)
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('vrchatapi-get-friends', async () => {
+  try {
+    if (!vrchatApiContainer) {
+      return { success: false, error: 'VRChat API container not initialized' }
+    }
+    return await vrchatApiContainer.getFriends()
+  } catch (error: any) {
+    debug.error(`VRChat API friends load error: ${error.message}`)
+    return { success: false, error: error.message }
+  }
+})
 // --- AutoStatus IPC Handlers ---
 ipcMain.handle('autostatus-get-config', () => {
   if (!autoStatusContainer) return { presets: [], schedule: [], settings: {} }
