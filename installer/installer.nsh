@@ -27,12 +27,25 @@
 ; decision but was not. `setInstallModePerUser` followed by `Abort` selects the
 ; mode and cancels the page, so the wizard goes straight to the directory page.
 ;
+; An existing per-machine install must be upgraded in place, not abandoned.
+; `initMultiUser` already picked per-machine for it, but forcing per-user here
+; would install a second copy under %LOCALAPPDATA% and leave the HKLM uninstall
+; entry behind — two entries in Apps & Features for one app. Setting
+; `$isForceMachineInstall` hands the decision to the elevation block below,
+; which elevates and calls `setInstallModePerAllUsers`. That also makes
+; installSection.nsh run `uninstallOldVersion HKEY_CURRENT_USER`, so a machine
+; that already has both halves of a split install is collapsed back to one.
+;
 ; This is safe for existing installs: an upgrade reuses the path recorded in
 ; the registry via multiUser.nsh before this macro runs, and `customInit` above
 ; still collapses the legacy one-click wrapper folder.
 !macro customInstallMode
-  !insertmacro setInstallModePerUser
-  Abort
+  ${if} $hasPerMachineInstallation == "1"
+    StrCpy $isForceMachineInstall "1"
+  ${else}
+    !insertmacro setInstallModePerUser
+    Abort
+  ${endif}
 !macroend
 
 ; Start the client automatically instead of asking.
