@@ -4,7 +4,7 @@
 // state. Shared cross-page state lives in composables/useAutoInviter.ts.
 // Call createAutoInviterPageState() once from <script setup>.
 // ====
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useAutoInviter } from '../composables/useAutoInviter'
 import type { InviteListMode, InviteLogEntry, VrchatUserResult } from '../composables/useAutoInviter'
 
@@ -25,21 +25,16 @@ const ACCESS_LABELS: Record<string, string> = {
   'group+': 'Group+'
 }
 
-const SEARCH_DEBOUNCE_MS = 350
-
 export function createAutoInviterPageState() {
-  const { config, log, location, authenticated, currentStatus, refresh, updateConfig, clearLog, searchUsers, loadFriends } = useAutoInviter()
+  const { config, log, location, authenticated, currentStatus, autostart, refresh, updateConfig, clearLog, toggleAutostart, loadFriends } = useAutoInviter()
   const playerDraft = ref('')
   const playerInputError = ref('')
   const userSearchQuery = ref('')
-  const userSearchResults = ref<VrchatUserResult[]>([])
-  const userSearchBusy = ref(false)
-  const userSearchError = ref('')
   const friends = ref<VrchatUserResult[]>([])
   const friendsLoaded = ref(false)
   const friendsBusy = ref(false)
   const friendsError = ref('')
-  let searchTimer: ReturnType<typeof setTimeout> | null = null
+  const pickerOpen = ref(false)
 
   const isEnabled = computed(() => config.value.enabled)
 
@@ -69,15 +64,18 @@ export function createAutoInviterPageState() {
   })
 
   const listHint = computed(() => {
-    switch (config.value.listMode) {
-      case 'whitelist':
-        return 'Only the players listed below can trigger an invite.'
-      case 'blacklist':
-        return 'Every player except those listed below can trigger an invite.'
-      default:
-        return 'Every player can trigger an invite.'
-    }
+    return config.value.listMode === 'blacklist'
+      ? 'Every player except those listed below can trigger an invite.'
+      : 'Only the players listed below can trigger an invite.'
   })
+
+  const listTitle = computed(() => (config.value.listMode === 'blacklist' ? 'Player Blacklist' : 'Player Whitelist'))
+
+  const listEmptyLabel = computed(() => (
+    config.value.listMode === 'blacklist'
+      ? 'No blocked players yet.'
+      : 'No allowed players yet. Nobody can trigger an invite until you add someone.'
+  ))
 
   const enabledCount = computed(() => {
     let count = 0
@@ -106,8 +104,9 @@ export function createAutoInviterPageState() {
   const sortedLog = computed<InviteLogEntry[]>(() => [...log.value].sort((a, b) => b.at - a.at))
 
   /**
-   * The loaded friends list narrowed by the same query the user types into the
-   * search box, so one input drives both "pick a friend" and "find a stranger".
+   * The loaded friends list narrowed by the search box. The picker only ever
+   * offers friends — VRChat's user search returns strangers, and a whitelist
+   * built from arbitrary accounts is not what this list is for.
    */
   const filteredFriends = computed<VrchatUserResult[]>(() => {
     const query = userSearchQuery.value.trim().toLowerCase()
@@ -124,27 +123,35 @@ export function createAutoInviterPageState() {
   })
 
   /**
-   * Display names learned from the activity log and the current search, so a
-   * chip can show a name instead of a raw usr_ id once that player is known.
+   * Display names and profile images learned from the friends list and the
+   * activity log, so a row can show a name and picture instead of a raw usr_ id.
    */
-  const knownNames = computed<Record<string, string>>(() => {
-    const names: Record<string, string> = {}
+  const knownUsers = computed<Record<string, { name: string, imageUrl: string | null }>>(() => {
+    const users: Record<string, { name: string, imageUrl: string | null }> = {}
     for (const friend of friends.value) {
-      if (friend.id && friend.displayName) names[friend.id] = friend.displayName
-    }
-    for (const user of userSearchResults.value) {
-      if (user.id && user.displayName) names[user.id] = user.displayName
+      if (friend.id && friend.displayName) {
+        users[friend.id] = { name: friend.displayName, imageUrl: friend.imageUrl ?? null }
+      }
     }
     // The log records the name VRChat reported for an actual interaction, so it
-    // wins over a search hit for the same id.
+    // wins over a friends-list hit for the same id.
     for (const entry of log.value) {
-      if (entry.userId && entry.displayName) names[entry.userId] = entry.displayName
+      if (entry.userId && entry.displayName) {
+        users[entry.userId] = {
+          name: entry.displayName,
+          imageUrl: users[entry.userId]?.imageUrl ?? null
+        }
+      }
     }
-    return names
+    return users
   })
 
   function playerLabel(playerId: string): string {
-    return knownNames.value[playerId] || playerId
+    return knownUsers.value[playerId]?.name || playerId
+  }
+
+  function playerImage(playerId: string): string | null {
+    return knownUsers.value[playerId]?.imageUrl ?? null
   }
 
   function formatTime(at: number): string {
@@ -188,42 +195,24 @@ export function createAutoInviterPageState() {
       return
     }
     playerInputError.value = ''
-    userSearchQuery.value = ''
-    userSearchResults.value = []
     await updateConfig({ playerIds: [...config.value.playerIds, user.id] })
   }
 
-  async function runUserSearch() {
-    const query = userSearchQuery.value.trim()
-    if (!query) {
-      userSearchResults.value = []
-      userSearchError.value = ''
-      return
-    }
-    userSearchBusy.value = true
-    userSearchError.value = ''
-    try {
-      const results = await searchUsers(query)
-      userSearchResults.value = results
-      if (results.length === 0) userSearchError.value = 'No VRChat users matched that name.'
-    } catch (error) {
-      userSearchResults.value = []
-      userSearchError.value = (error as Error).message || 'Search failed.'
-    } finally {
-      userSearchBusy.value = false
-    }
+  function openPicker() {
+    pickerOpen.value = true
+    playerInputError.value = ''
+    if (!friendsLoaded.value && !friendsBusy.value) void runLoadFriends()
   }
 
-  function handleSearchInput() {
-    if (searchTimer) clearTimeout(searchTimer)
-    searchTimer = setTimeout(() => { void runUserSearch() }, SEARCH_DEBOUNCE_MS)
+  function closePicker() {
+    pickerOpen.value = false
+    playerInputError.value = ''
+    clearSearch()
+    playerDraft.value = ''
   }
 
   function clearSearch() {
-    if (searchTimer) clearTimeout(searchTimer)
     userSearchQuery.value = ''
-    userSearchResults.value = []
-    userSearchError.value = ''
   }
 
   async function runLoadFriends() {
@@ -245,6 +234,19 @@ export function createAutoInviterPageState() {
     await updateConfig({ playerIds: config.value.playerIds.filter((id) => id !== playerId) })
   }
 
+  // The friends list is the only source of display names and profile images for
+  // the player rows, so load it once the API is signed in rather than waiting
+  // for the picker to be opened.
+  watch(
+    [authenticated, () => config.value.playerIds.length],
+    ([isAuthed, count]) => {
+      if (!isAuthed || friendsLoaded.value || friendsBusy.value) return
+      if (count === 0) return
+      void runLoadFriends()
+    },
+    { immediate: true }
+  )
+
   async function handleClearLog() {
     await clearLog()
   }
@@ -254,18 +256,17 @@ export function createAutoInviterPageState() {
     location,
     authenticated,
     currentStatus,
+    autostart,
     playerDraft,
     playerInputError,
     userSearchQuery,
-    userSearchResults,
-    userSearchBusy,
-    userSearchError,
     friends,
     friendsLoaded,
     friendsBusy,
     friendsError,
     filteredFriends,
     friendsSummary,
+    pickerOpen,
     isEnabled,
     locationTitle,
     locationSubtitle,
@@ -273,21 +274,26 @@ export function createAutoInviterPageState() {
     locationBadgeClass,
     locationBadgeLabel,
     listHint,
+    listTitle,
+    listEmptyLabel,
     bannerTitle,
     bannerSubtitle,
     sortedLog,
     refresh,
     updateConfig,
+    toggleAutostart,
     setListMode,
     addPlayerId,
     addUserFromSearch,
-    handleSearchInput,
     clearSearch,
     runLoadFriends,
+    openPicker,
+    closePicker,
     removePlayerId,
     handleClearLog,
     formatTime,
     outcomeLabel,
-    playerLabel
+    playerLabel,
+    playerImage
   }
 }

@@ -1,7 +1,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useElectronAPI } from './useElectronAPI'
 
-export type InviteListMode = 'everyone' | 'whitelist' | 'blacklist'
+export type InviteListMode = 'whitelist' | 'blacklist'
 export type InviteRequestAction = 'off' | 'invite' | 'decline'
 export type InviteAction = 'off' | 'decline'
 
@@ -14,6 +14,13 @@ export interface AutoInviterConfig {
   onlyWhenJoinMe: boolean
   requireConfirmedLocation: boolean
   cooldownSeconds: number
+  acceptMessageEnabled: boolean
+  acceptInviteRequestMessage: string
+  declineMessageEnabled: boolean
+  declineInviteRequestMessage: string
+  declineInviteMessage: string
+  onlyBelowPlayerCountEnabled: boolean
+  onlyBelowPlayerCount: number
 }
 
 export interface InviteLogEntry {
@@ -62,17 +69,25 @@ export interface VrchatUserResult {
   displayName: string
   isFriend: boolean
   status: string | null
+  imageUrl?: string | null
 }
 
 export const DEFAULT_CONFIG: AutoInviterConfig = {
   enabled: false,
   onInviteRequest: 'invite',
   onInvite: 'off',
-  listMode: 'everyone',
+  listMode: 'whitelist',
   playerIds: [],
   onlyWhenJoinMe: false,
   requireConfirmedLocation: true,
-  cooldownSeconds: 60
+  cooldownSeconds: 60,
+  acceptMessageEnabled: false,
+  acceptInviteRequestMessage: '',
+  declineMessageEnabled: false,
+  declineInviteRequestMessage: '',
+  declineInviteMessage: '',
+  onlyBelowPlayerCountEnabled: false,
+  onlyBelowPlayerCount: 2
 }
 
 export const EMPTY_LOCATION: ResolvedLocation = {
@@ -91,6 +106,7 @@ export function useAutoInviter() {
   const location = ref<ResolvedLocation>({ ...EMPTY_LOCATION })
   const authenticated = ref(false)
   const currentStatus = ref<string | null>(null)
+  const autostart = ref(false)
 
   function applyStatus(status: AutoInviterStatus | null | undefined) {
     if (!status) return
@@ -117,17 +133,22 @@ export function useAutoInviter() {
     log.value = []
   }
 
-  /**
-   * Search VRChat users by display name so the player filter can be built by
-   * picking a person instead of pasting a usr_ id. Returns an empty list when
-   * the API is not signed in or the query is blank.
-   */
-  async function searchUsers(query: string): Promise<VrchatUserResult[]> {
-    const trimmed = query.trim()
-    if (!trimmed) return []
-    const result = await api.vrchatApiSearchUsers(trimmed, 10)
-    if (!result?.success || !Array.isArray(result.users)) return []
-    return result.users
+  function normalizeAutostartResult(result: unknown): boolean {
+    if (typeof result === 'boolean') return result
+    if (result && typeof result === 'object' && 'enabled' in result) {
+      return Boolean((result as { enabled?: unknown }).enabled)
+    }
+    return false
+  }
+
+  async function refreshAutostart() {
+    const result = await api.autoInviterGetAutostart()
+    autostart.value = normalizeAutostartResult(result)
+  }
+
+  async function toggleAutostart() {
+    await api.autoInviterSetAutostart(!autostart.value)
+    await refreshAutostart()
   }
 
   /**
@@ -144,6 +165,7 @@ export function useAutoInviter() {
 
   onMounted(() => {
     refresh()
+    refreshAutostart()
     unsubUpdate = api.onAutoInviterUpdate((data: any) => {
       applyStatus(data)
     })
@@ -159,10 +181,12 @@ export function useAutoInviter() {
     location,
     authenticated,
     currentStatus,
+    autostart,
     refresh,
     updateConfig,
     clearLog,
-    searchUsers,
+    refreshAutostart,
+    toggleAutostart,
     loadFriends
   }
 }

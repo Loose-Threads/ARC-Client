@@ -6,18 +6,17 @@ const {
   location,
   authenticated,
   currentStatus,
+  autostart,
   playerDraft,
   playerInputError,
   userSearchQuery,
-  userSearchResults,
-  userSearchBusy,
-  userSearchError,
   friends,
   friendsLoaded,
   friendsBusy,
   friendsError,
   filteredFriends,
   friendsSummary,
+  pickerOpen,
   isEnabled,
   locationTitle,
   locationSubtitle,
@@ -25,22 +24,27 @@ const {
   locationBadgeClass,
   locationBadgeLabel,
   listHint,
+  listTitle,
+  listEmptyLabel,
   bannerTitle,
   bannerSubtitle,
   sortedLog,
   refresh,
   updateConfig,
+  toggleAutostart,
   setListMode,
   addPlayerId,
   addUserFromSearch,
-  handleSearchInput,
   clearSearch,
   runLoadFriends,
+  openPicker,
+  closePicker,
   removePlayerId,
   handleClearLog,
   formatTime,
   outcomeLabel,
-  playerLabel
+  playerLabel,
+  playerImage
 } = createAutoInviterPageState()
 </script>
 
@@ -75,17 +79,17 @@ const {
           @click="updateConfig({ enabled: !isEnabled })"
         >{{ isEnabled ? 'Disable Auto-Inviter' : 'Enable Auto-Inviter' }}</button>
         <div class="autostart-toggle-container">
-          <span class="autoinviter-control-label">Auto-Inviter:</span>
+          <span class="autoinviter-control-label">Auto-start with client:</span>
           <div
             class="autostart-toggle-slider"
             role="button"
             tabindex="0"
-            @click="updateConfig({ enabled: !isEnabled })"
-            @keyup.enter="updateConfig({ enabled: !isEnabled })"
-            @keyup.space.prevent="updateConfig({ enabled: !isEnabled })"
+            @click="toggleAutostart"
+            @keyup.enter="toggleAutostart"
+            @keyup.space.prevent="toggleAutostart"
           >
-            <div class="autostart-toggle-option disabled" :class="{ active: !isEnabled }">Disabled</div>
-            <div class="autostart-toggle-option enabled" :class="{ active: isEnabled }">Enabled</div>
+            <div class="autostart-toggle-option disabled" :class="{ active: !autostart }">Disabled</div>
+            <div class="autostart-toggle-option enabled" :class="{ active: autostart }">Enabled</div>
           </div>
         </div>
       </div>
@@ -195,112 +199,182 @@ const {
                 <input type="number" min="0" max="86400" :value="config.cooldownSeconds" @change="updateConfig({ cooldownSeconds: parseInt(($event.target as HTMLInputElement).value, 10) || 0 })" />
                 <small>The same player cannot trigger another action until this much time has passed.</small>
               </div>
+
+              <div class="autostatus-field">
+                <label class="autostatus-override-label">
+                  <input type="checkbox" :checked="config.onlyBelowPlayerCountEnabled" @change="updateConfig({ onlyBelowPlayerCountEnabled: ($event.target as HTMLInputElement).checked })" />
+                  Only when fewer than this many players are in my world
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  :disabled="!config.onlyBelowPlayerCountEnabled"
+                  :value="config.onlyBelowPlayerCount"
+                  @change="updateConfig({ onlyBelowPlayerCount: parseInt(($event.target as HTMLInputElement).value, 10) || 1 })"
+                />
+                <small>Uses the instance's live player count from VRChat. Requests are skipped once the world reaches the limit.</small>
+              </div>
             </div>
           </div>
         </div>
 
         <div class="autostatus-section">
           <div class="autostatus-section-header">
-            <h3>Players</h3>
+            <h3>Messages</h3>
+            <span class="autostatus-section-hint">Optional VRChat invite and response messages</span>
+          </div>
+
+          <div class="card">
+            <div class="autostatus-settings-grid">
+              <div class="autostatus-field">
+                <label class="autostatus-override-label">
+                  <input type="checkbox" :checked="config.acceptMessageEnabled" @change="updateConfig({ acceptMessageEnabled: ($event.target as HTMLInputElement).checked })" />
+                  Send a message when inviting
+                </label>
+                <input
+                  type="text"
+                  maxlength="64"
+                  :disabled="!config.acceptMessageEnabled"
+                  :value="config.acceptInviteRequestMessage"
+                  placeholder="e.g. On my way, join me!"
+                  @change="updateConfig({ acceptInviteRequestMessage: ($event.target as HTMLInputElement).value })"
+                />
+                <small>VRChat caps invite messages at 64 characters. A slot is allocated automatically and reused.</small>
+              </div>
+
+              <div class="autostatus-field">
+                <label class="autostatus-override-label">
+                  <input type="checkbox" :checked="config.declineMessageEnabled" @change="updateConfig({ declineMessageEnabled: ($event.target as HTMLInputElement).checked })" />
+                  Send a message when declining
+                </label>
+                <input
+                  type="text"
+                  maxlength="64"
+                  :disabled="!config.declineMessageEnabled"
+                  :value="config.declineInviteRequestMessage"
+                  placeholder="Decline message for invite requests"
+                  @change="updateConfig({ declineInviteRequestMessage: ($event.target as HTMLInputElement).value })"
+                />
+                <input
+                  type="text"
+                  maxlength="64"
+                  :disabled="!config.declineMessageEnabled"
+                  :value="config.declineInviteMessage"
+                  placeholder="Decline message for received invites"
+                  @change="updateConfig({ declineInviteMessage: ($event.target as HTMLInputElement).value })"
+                />
+                <small>Separate messages for declining a request and declining an invite.</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="autostatus-section">
+          <div class="autostatus-section-header">
+            <h3>{{ listTitle }}</h3>
             <span class="autostatus-section-hint">{{ listHint }}</span>
           </div>
 
           <div class="card">
             <div class="autoinviter-mode-row">
               <button
-                v-for="mode in (['everyone', 'whitelist', 'blacklist'] as const)"
+                v-for="mode in (['whitelist', 'blacklist'] as const)"
                 :key="mode"
                 type="button"
                 class="autoinviter-mode-btn"
                 :class="{ 'autoinviter-mode-active': config.listMode === mode }"
                 @click="setListMode(mode)"
-              >{{ mode === 'everyone' ? 'Everyone' : mode === 'whitelist' ? 'Whitelist only' : 'Blacklist' }}</button>
+              >{{ mode === 'whitelist' ? 'Whitelist' : 'Blacklist' }}</button>
             </div>
 
-            <template v-if="config.listMode !== 'everyone'">
-              <div class="autoinviter-picker">
-                <div class="autoinviter-picker-search">
-                  <label>Search VRChat users</label>
-                  <div class="autoinviter-search-row">
-                    <input
-                      v-model="userSearchQuery"
-                      type="text"
-                      placeholder="Start typing a display name…"
-                      @input="handleSearchInput"
-                      @keyup.enter="handleSearchInput"
-                    />
-                    <button v-if="userSearchQuery" type="button" class="btn btn-secondary btn-small" @click="clearSearch">Clear</button>
-                  </div>
-                  <div v-if="userSearchBusy" class="autoinviter-search-hint">Searching…</div>
-                  <div v-else-if="userSearchError" class="autoinviter-search-hint autoinviter-search-error">{{ userSearchError }}</div>
-                  <div v-else-if="userSearchResults.length > 0" class="autoinviter-search-results">
-                    <button
-                      v-for="user in userSearchResults"
-                      :key="user.id"
-                      type="button"
-                      class="autoinviter-search-result"
-                      :disabled="config.playerIds.includes(user.id)"
-                      @click="addUserFromSearch(user)"
-                    >
-                      <span class="autoinviter-search-name">{{ user.displayName }}</span>
-                      <span class="autoinviter-search-meta">
-                        <span v-if="user.isFriend" class="autoinviter-search-tag">Friend</span>
-                        <span v-if="config.playerIds.includes(user.id)" class="autoinviter-search-tag">Added</span>
-                        <span class="autoinviter-search-id">{{ user.id }}</span>
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                <div class="autoinviter-picker-manual">
-                  <label>Or paste a VRChat user id</label>
-                  <div class="autoinviter-search-row">
-                    <input v-model="playerDraft" type="text" placeholder="usr_00000000-0000-0000-0000-000000000000" @keyup.enter="addPlayerId" />
-                    <button class="btn btn-primary btn-small" @click="addPlayerId">Add</button>
-                  </div>
-                </div>
-              </div>
-              <div v-if="playerInputError" class="autoinviter-input-error">{{ playerInputError }}</div>
-
-              <div class="autoinviter-friends">
-                <div class="autoinviter-friends-head">
-                  <span class="autoinviter-friends-title">Friends</span>
-                  <span class="autoinviter-friends-summary" :class="{ 'autoinviter-search-error': !!friendsError }">{{ friendsSummary }}</span>
-                  <button
-                    type="button"
-                    class="btn btn-secondary btn-small"
-                    :disabled="friendsBusy"
-                    @click="runLoadFriends"
-                  >{{ friendsBusy ? 'Loading…' : friendsLoaded ? 'Reload' : 'Load friends' }}</button>
-                </div>
-                <div v-if="friendsLoaded && filteredFriends.length > 0" class="autoinviter-search-results autoinviter-friends-list">
-                  <button
-                    v-for="friend in filteredFriends"
-                    :key="friend.id"
-                    type="button"
-                    class="autoinviter-search-result"
-                    :disabled="config.playerIds.includes(friend.id)"
-                    @click="addUserFromSearch(friend)"
-                  >
-                    <span class="autoinviter-search-name">{{ friend.displayName }}</span>
-                    <span class="autoinviter-search-meta">
-                      <span v-if="config.playerIds.includes(friend.id)" class="autoinviter-search-tag">Added</span>
-                      <span class="autoinviter-search-id">{{ friend.id }}</span>
-                    </span>
-                  </button>
-                </div>
-                <div v-else-if="friendsLoaded && friends.length > 0" class="autostatus-schedule-empty">No friend matches that name.</div>
-              </div>
-
-              <div v-if="config.playerIds.length > 0" class="autoinviter-chip-list">
-                <span v-for="playerId in config.playerIds" :key="playerId" class="autoinviter-chip" :title="playerId">
-                  {{ playerLabel(playerId) }}
-                  <button type="button" class="autoinviter-chip-remove" title="Remove" @click="removePlayerId(playerId)">&#10005;</button>
+            <div class="autoinviter-player-list">
+              <div v-for="playerId in config.playerIds" :key="playerId" class="autoinviter-player-row" :title="playerId">
+                <span class="autoinviter-player-avatar">
+                  <img v-if="playerImage(playerId)" :src="playerImage(playerId)!" alt="" />
+                  <template v-else>{{ playerLabel(playerId).slice(0, 1).toUpperCase() }}</template>
                 </span>
+                <span class="autoinviter-player-name">{{ playerLabel(playerId) }}</span>
+                <button type="button" class="autoinviter-player-remove" title="Remove" @click="removePlayerId(playerId)">&#10005;</button>
               </div>
-              <div v-else class="autostatus-schedule-empty">No players in this list yet.</div>
-            </template>
+              <div v-if="config.playerIds.length === 0" class="autostatus-schedule-empty">{{ listEmptyLabel }}</div>
+            </div>
+
+            <div class="autoinviter-player-actions">
+              <button type="button" class="btn btn-primary btn-small" @click="openPicker">+ Add player</button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-small"
+                :disabled="config.playerIds.length === 0"
+                @click="updateConfig({ playerIds: [] })"
+              >Clear list</button>
+            </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="pickerOpen" class="autoinviter-modal-backdrop" @click.self="closePicker">
+      <div class="autoinviter-modal">
+        <div class="autoinviter-modal-head">
+          <h3>Add players</h3>
+          <button type="button" class="autoinviter-modal-close" title="Close" @click="closePicker">&#10005;</button>
+        </div>
+
+        <div class="autoinviter-modal-body">
+          <div class="autoinviter-search-row">
+            <input
+              v-model="userSearchQuery"
+              type="text"
+              placeholder="Filter your friends by name…"
+            />
+            <button v-if="userSearchQuery" type="button" class="btn btn-secondary btn-small" @click="clearSearch">Clear</button>
+          </div>
+
+          <div class="autoinviter-friends-head">
+            <span class="autoinviter-friends-title">Friends</span>
+            <span class="autoinviter-friends-summary" :class="{ 'autoinviter-search-error': !!friendsError }">{{ friendsSummary }}</span>
+            <button type="button" class="btn btn-secondary btn-small" :disabled="friendsBusy" @click="runLoadFriends">
+              {{ friendsBusy ? 'Loading…' : friendsLoaded ? 'Reload' : 'Load friends' }}
+            </button>
+          </div>
+
+          <div v-if="friendsLoaded && filteredFriends.length > 0" class="autoinviter-search-results autoinviter-modal-results">
+            <button
+              v-for="friend in filteredFriends"
+              :key="friend.id"
+              type="button"
+              class="autoinviter-search-result"
+              :disabled="config.playerIds.includes(friend.id)"
+              @click="addUserFromSearch(friend)"
+            >
+              <span class="autoinviter-search-identity">
+                <span class="autoinviter-player-avatar">
+                  <img v-if="friend.imageUrl" :src="friend.imageUrl" alt="" />
+                  <template v-else>{{ friend.displayName.slice(0, 1).toUpperCase() }}</template>
+                </span>
+                <span class="autoinviter-search-name">{{ friend.displayName }}</span>
+              </span>
+              <span class="autoinviter-search-meta">
+                <span v-if="config.playerIds.includes(friend.id)" class="autoinviter-search-tag">Added</span>
+                <span class="autoinviter-search-id">{{ friend.id }}</span>
+              </span>
+            </button>
+          </div>
+          <div v-else-if="friendsLoaded && friends.length > 0" class="autostatus-schedule-empty">No friend matches that name.</div>
+
+          <div class="autoinviter-picker-manual">
+            <label>Or paste a VRChat user id</label>
+            <div class="autoinviter-search-row">
+              <input v-model="playerDraft" type="text" placeholder="usr_00000000-0000-0000-0000-000000000000" @keyup.enter="addPlayerId" />
+              <button class="btn btn-primary btn-small" @click="addPlayerId">Add</button>
+            </div>
+          </div>
+          <div v-if="playerInputError" class="autoinviter-input-error">{{ playerInputError }}</div>
+        </div>
+
+        <div class="autoinviter-modal-actions">
+          <button type="button" class="btn btn-secondary" @click="closePicker">Done</button>
         </div>
       </div>
     </div>
