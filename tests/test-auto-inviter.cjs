@@ -366,3 +366,73 @@ describe('auto-inviter decisions', () => {
     assert.equal(container.getStatus().log.length, 0)
   })
 })
+
+describe('auto-inviter OSC parameters', () => {
+  function createContainer() {
+    const stubs = {
+      '../../services/debugger': { info() {}, warn() {}, error() {}, trace() {} },
+      '../../services/configManager': {
+        getAutoInviterConfig: () => ({}),
+        updateAutoInviterConfig: () => true
+      },
+      '../../services/vrchatLocation': {
+        get: () => ({ location: null, worldName: null, parsed: null, source: 'none', confirmed: false, updatedAt: 0 }),
+        attach() {},
+        start() {},
+        stop() {},
+        setChangeCallback() {}
+      }
+    }
+    const mod = loadTs('main/containers/auto-inviter/auto-inviter.ts', stubs)
+    const Container = mod.default ?? mod.AutoInviter ?? mod
+    return new Container()
+  }
+
+  test('the enabled parameter switches the automation on and off', () => {
+    const container = createContainer()
+    assert.equal(container.getConfig().enabled, false)
+    container.handleOscMessage({ address: '/avatar/parameters/ARCOSC/auto-inviter/enabled', value: 1 })
+    assert.equal(container.getConfig().enabled, true)
+    container.handleOscMessage({ address: '/avatar/parameters/ARCOSC/auto-inviter/enabled', value: 0 })
+    assert.equal(container.getConfig().enabled, false)
+  })
+
+  test('the on-request parameter maps 0/1/2 to off/invite/decline', () => {
+    const container = createContainer()
+    container.handleOscMessage({ address: '/avatar/parameters/ARCOSC/auto-inviter/on-request', value: 2 })
+    assert.equal(container.getConfig().onInviteRequest, 'decline')
+    container.handleOscMessage({ address: '/avatar/parameters/ARCOSC/auto-inviter/on-request', value: 1 })
+    assert.equal(container.getConfig().onInviteRequest, 'invite')
+    container.handleOscMessage({ address: '/avatar/parameters/ARCOSC/auto-inviter/on-request', value: 0 })
+    assert.equal(container.getConfig().onInviteRequest, 'off')
+  })
+
+  test('the on-invite parameter maps 0/1 to off/decline', () => {
+    const container = createContainer()
+    container.handleOscMessage({ address: '/avatar/parameters/ARCOSC/auto-inviter/on-invite', value: 1 })
+    assert.equal(container.getConfig().onInvite, 'decline')
+    container.handleOscMessage({ address: '/avatar/parameters/ARCOSC/auto-inviter/on-invite', value: 0 })
+    assert.equal(container.getConfig().onInvite, 'off')
+  })
+
+  test('a parameter reset right after an avatar change is ignored', () => {
+    const container = createContainer()
+    container.updateConfig({ enabled: true })
+    container.recordAvatarChange()
+    container.handleOscMessage({ address: '/avatar/parameters/ARCOSC/auto-inviter/enabled', value: 0 })
+    assert.equal(container.getConfig().enabled, true, 'the reset must not switch the automation off')
+  })
+
+  test('unrelated addresses are not consumed', () => {
+    const container = createContainer()
+    assert.equal(container.handleOscMessage({ address: '/avatar/parameters/Other', value: 1 }), false)
+    assert.equal(container.handleOscMessage({ address: '/avatar/change', value: 'avtr_x' }), false)
+  })
+
+  test('an out-of-range value is consumed but changes nothing', () => {
+    const container = createContainer()
+    const before = container.getConfig().onInviteRequest
+    assert.equal(container.handleOscMessage({ address: '/avatar/parameters/ARCOSC/auto-inviter/on-request', value: 9 }), true)
+    assert.equal(container.getConfig().onInviteRequest, before)
+  })
+})

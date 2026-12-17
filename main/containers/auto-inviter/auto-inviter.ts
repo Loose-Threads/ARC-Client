@@ -90,6 +90,17 @@ const DEFAULT_COOLDOWN_SECONDS = 60
  * global floor sits underneath it.
  */
 const MIN_GLOBAL_INTERVAL_MS = 4_000
+/**
+ * Avatar parameters reset to their default when the avatar changes, so the
+ * value that arrives right after a change is the reset, not the user. Same
+ * guard auto-status uses.
+ */
+const AVATAR_CHANGE_GUARD_MS = 30_000
+const OSC_ADDRESS_ENABLED = '/avatar/parameters/ARCOSC/auto-inviter/enabled'
+const OSC_ADDRESS_ON_REQUEST = '/avatar/parameters/ARCOSC/auto-inviter/on-request'
+const OSC_ADDRESS_ON_INVITE = '/avatar/parameters/ARCOSC/auto-inviter/on-invite'
+const ON_REQUEST_BY_INDEX: InviteRequestAction[] = ['off', 'invite', 'decline']
+const ON_INVITE_BY_INDEX: InviteAction[] = ['off', 'decline']
 
 function defaultConfig(): AutoInviterConfig {
   return {
@@ -139,6 +150,7 @@ class AutoInviter {
   private lastActionAt = 0
   private handledNotifications = new Set<string>()
   private onUpdate: ((payload: unknown) => void) | null = null
+  private lastAvatarChangeTime = 0
 
   constructor() {
     this.config = normalizeConfig(configManager.getAutoInviterConfig() as Partial<AutoInviterConfig>)
@@ -211,6 +223,54 @@ class AutoInviter {
     this.log = []
     this.notify()
     return { success: true }
+  }
+
+  /** Called by the OSC pipeline on /avatar/change. */
+  recordAvatarChange(): void {
+    this.lastAvatarChangeTime = Date.now()
+  }
+
+  /**
+   * Avatar parameters for the auto-inviter, mirroring auto-status.
+   *
+   *   /avatar/parameters/ARCOSC/auto-inviter/enabled     (int 0/1)
+   *   /avatar/parameters/ARCOSC/auto-inviter/on-request  (int 0-2)
+   *   /avatar/parameters/ARCOSC/auto-inviter/on-invite   (int 0-1)
+   *
+   * Returns true when the address was consumed, so the caller can stop
+   * looking at it.
+   */
+  handleOscMessage(oscData: { address: string, value: unknown }): boolean {
+    if (!oscData || typeof oscData.address !== 'string') return false
+    const address = oscData.address
+    if (
+      address !== OSC_ADDRESS_ENABLED &&
+      address !== OSC_ADDRESS_ON_REQUEST &&
+      address !== OSC_ADDRESS_ON_INVITE
+    ) {
+      return false
+    }
+    const value = parseInt(String(oscData.value), 10)
+    if (!Number.isFinite(value)) return true
+    // A parameter reset on avatar change arrives as 0; acting on it would
+    // silently switch the automation off every time the avatar changes.
+    if (Date.now() - this.lastAvatarChangeTime < AVATAR_CHANGE_GUARD_MS) {
+      debug.info(`[AutoInviter] Ignoring OSC ${address}=${value} — avatar changed within 30s`)
+      return true
+    }
+    if (address === OSC_ADDRESS_ENABLED) {
+      const enabled = value !== 0
+      if (enabled !== this.config.enabled) this.updateConfig({ enabled })
+      return true
+    }
+    if (address === OSC_ADDRESS_ON_REQUEST) {
+      const action = ON_REQUEST_BY_INDEX[value]
+      if (action && action !== this.config.onInviteRequest) this.updateConfig({ onInviteRequest: action })
+      return true
+    }
+    const action = ON_INVITE_BY_INDEX[value]
+    if (action && action !== this.config.onInvite) this.updateConfig({ onInvite: action })
+    return true
   }
 
   /**

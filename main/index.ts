@@ -537,6 +537,12 @@ function handleDirectOscMessage(oscMsg: any, packetInfo?: { address?: string }):
     }
     autoStatusContainer.handleOscMessage(oscData)
   }
+  if (autoInviterContainer) {
+    if (oscData.address === '/avatar/change') {
+      autoInviterContainer.recordAvatarChange()
+    }
+    autoInviterContainer.handleOscMessage(oscData)
+  }
   if (oscData.address === '/avatar/change') {
     const localAvatarId = typeof oscData.value === 'string' && oscData.value.length > 0
       ? oscData.value
@@ -784,6 +790,12 @@ async function initOscQueryService() {
             autoStatusContainer.recordAvatarChange()
           }
           autoStatusContainer.handleOscMessage(oscData)
+        }
+        if (autoInviterContainer) {
+          if (oscData.address === '/avatar/change') {
+            autoInviterContainer.recordAvatarChange()
+          }
+          autoInviterContainer.handleOscMessage(oscData)
         }
         if (oscData.address === '/avatar/change') {
           const localAvatarId = typeof oscData.value === 'string' && oscData.value.length > 0
