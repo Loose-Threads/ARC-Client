@@ -209,9 +209,6 @@ const GRADUAL_MIN_MS = 100
 // ~30 Hz is smooth to the eye and cheap on the OSC path (a 15s ramp is ~450
 // datagrams, which is nothing next to normal avatar parameter traffic).
 const GRADUAL_TICK_MS = 33
-// Ceiling for a progressive command's timeline. Matches the UI's duration
-// options so a saved value can never schedule a timer the UI cannot show.
-const TIMELINE_MAX_MS = 30_000
 
 // Spoken number words. Whisper transcribes "five" as a word, not a digit, so
 // value extraction has to understand both forms.
@@ -296,6 +293,26 @@ function extractSpokenValue(
   }
   const tokens = remainder.split(/[^a-z]+/).filter(Boolean)
   return parseNumberWords(tokens)
+}
+
+/**
+ * Merge the global spoken keys with any legacy per-command keys. Global keys
+ * win on a duplicate key so the shared list is the single source of truth.
+ */
+function resolveSpokenValues(
+  globalValues: Array<{ key: string, value: number }> | undefined,
+  commandValues: Array<{ key: string, value: number }> | undefined
+): Array<{ key: string, value: number }> {
+  const merged = new Map<string, { key: string, value: number }>()
+  for (const entry of Array.isArray(commandValues) ? commandValues : []) {
+    if (!entry || typeof entry.key !== 'string' || !entry.key.trim() || !Number.isFinite(entry.value)) continue
+    merged.set(entry.key.trim().toLowerCase(), { key: entry.key.trim(), value: entry.value })
+  }
+  for (const entry of Array.isArray(globalValues) ? globalValues : []) {
+    if (!entry || typeof entry.key !== 'string' || !entry.key.trim() || !Number.isFinite(entry.value)) continue
+    merged.set(entry.key.trim().toLowerCase(), { key: entry.key.trim(), value: entry.value })
+  }
+  return Array.from(merged.values())
 }
 
 // ── Worker resolution ─────────────────────────────────────────────
@@ -1502,7 +1519,8 @@ export class WhisperAddon {
     let extracted: number | null = null
     if (cmd.extractValue) {
       const phrase = direction === 'forward' ? cmd.phrase : (cmd.reversePhrase || cmd.phrase)
-      const found = extractSpokenValue(transcript, phrase, cmd.spokenValues)
+      const spokenValues = resolveSpokenValues(configManager.getWhisperConfig().spokenValues, cmd.spokenValues)
+      const found = extractSpokenValue(transcript, phrase, spokenValues)
       if (found) {
         extracted = found.number
         debug.info(`[whisper] extracted value ${found.number} from "${found.raw}" [cmd: ${cmd.name}]`)
@@ -1527,8 +1545,10 @@ export class WhisperAddon {
       }
       // Only a timeline command honours per-parameter offsets. A normal
       // command fires everything at once even if a stale startMs is stored.
+      // No hard ceiling: a long timeline is allowed, it just schedules more
+      // timers (the UI warns above 30s).
       const startMs = cmd.timeline
-        ? Math.max(0, Math.min(TIMELINE_MAX_MS, Math.round(p.startMs ?? 0)))
+        ? Math.max(0, Math.round(p.startMs ?? 0))
         : 0
       if (startMs > 0) {
         const key = `${cmd.id}\u0000${paramIndex}\u0000${direction}`

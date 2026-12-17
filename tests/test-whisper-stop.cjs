@@ -81,6 +81,7 @@ const whisperConfig = {
   inputGain: 1,
   minInputLevel: 1,
   minUtteranceMs: 350,
+  spokenValues: [],
   commands: []
 };
 const configManagerPath = path.join(buildDir, 'services', 'configManager.js');
@@ -550,6 +551,30 @@ describe('whisper spoken value extraction', () => {
     addon.matchCommands('set my scale big big');
     await tick(50);
     assert.equal(sends[0].value, 9);
+  });
+
+  test('a global spoken key applies to a command with no per-command keys', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    whisperConfig.spokenValues = [{ key: 'big', value: 2.5 }];
+    whisperConfig.commands = [makeExtractCommand()];
+    addon.matchCommands('set my scale big');
+    await tick(50);
+    assert.equal(sends[0].value, 2.5);
+    whisperConfig.spokenValues = [];
+  });
+
+  test('a global spoken key overrides a per-command key of the same name', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    whisperConfig.spokenValues = [{ key: 'big', value: 7 }];
+    const command = makeExtractCommand();
+    command.spokenValues = [{ key: 'big', value: 2 }];
+    whisperConfig.commands = [command];
+    addon.matchCommands('set my scale big');
+    await tick(50);
+    assert.equal(sends[0].value, 7);
+    whisperConfig.spokenValues = [];
   });
 });
 

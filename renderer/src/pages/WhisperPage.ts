@@ -6,7 +6,7 @@
 // Call createWhisperPageState() once from <script setup>.
 // ====
 import { computed, onMounted, ref, watch } from 'vue'
-import { useWhisper, clampGradualDuration, clampTimelineDuration, clampTimelineOffset, GRADUAL_DEFAULT_MS, TIMELINE_DEFAULT_MS, type WhisperCommand, type WhisperCommandParam, type WhisperPreflightResult } from '../composables/useWhisper'
+import { useWhisper, clampGradualDuration, clampTimelineDuration, clampTimelineOffset, GRADUAL_DEFAULT_MS, TIMELINE_DEFAULT_MS, TIMELINE_WARN_MS, type WhisperCommand, type WhisperCommandParam, type WhisperPreflightResult } from '../composables/useWhisper'
 import { useElectronAPI } from '../composables/useElectronAPI'
 
 export function createWhisperPageState() {
@@ -14,6 +14,7 @@ export function createWhisperPageState() {
   const {
     status,
     commands,
+    spokenValues,
     autostart,
     transcript,
     inputLevel,
@@ -40,7 +41,8 @@ export function createWhisperPageState() {
     toggleCollapse,
     isDirty,
     isSaving,
-    clearTranscript
+    clearTranscript,
+    saveSpokenValues: saveSpokenValuesApi
   } = useWhisper()
   const busy = ref(false)
   const preflightResult = ref<WhisperPreflightResult | null>(null)
@@ -218,34 +220,25 @@ export function createWhisperPageState() {
     command.durationMs = clampTimelineDuration(ms)
     fireInput(commandId)
   }
-  function addSpokenValue(commandId: string) {
-    const command = commands.value.find(c => c.id === commandId)
-    if (!command) return
-    if (!Array.isArray(command.spokenValues)) command.spokenValues = []
-    command.spokenValues.push({ key: '', value: 0 })
-    fireInput(commandId)
+  // Global spoken keys — shared by every command, edited in their own card.
+  function addSpokenValue() {
+    spokenValues.value.push({ key: '', value: 0 })
   }
-  function setSpokenValueKey(commandId: string, index: number, key: string) {
-    const command = commands.value.find(c => c.id === commandId)
-    if (!command) return
-    const entry = command.spokenValues?.[index]
+  function setSpokenValueKey(index: number, key: string) {
+    const entry = spokenValues.value[index]
     if (!entry) return
     entry.key = key
-    fireInput(commandId)
   }
-  function setSpokenValueNumber(commandId: string, index: number, value: number) {
-    const command = commands.value.find(c => c.id === commandId)
-    if (!command) return
-    const entry = command.spokenValues?.[index]
+  function setSpokenValueNumber(index: number, value: number) {
+    const entry = spokenValues.value[index]
     if (!entry) return
     entry.value = Number.isFinite(value) ? value : 0
-    fireInput(commandId)
   }
-  function removeSpokenValue(commandId: string, index: number) {
-    const command = commands.value.find(c => c.id === commandId)
-    if (!command || !Array.isArray(command.spokenValues)) return
-    command.spokenValues.splice(index, 1)
-    fireInput(commandId)
+  function removeSpokenValue(index: number) {
+    spokenValues.value.splice(index, 1)
+  }
+  async function saveSpokenValues() {
+    await saveSpokenValuesApi()
   }
   function setReverseBool(commandId: string, paramIndex: number, raw: string) {
     const command = commands.value.find(c => c.id === commandId)
@@ -290,8 +283,6 @@ export function createWhisperPageState() {
   // Gradual ramps: the durations the UI offers. 15s is the documented ceiling
   // and clampGradualDuration enforces it, so the list cannot drift past it.
   const GRADUAL_DURATION_OPTIONS = [500, 1000, 2000, 3000, 4000, 5000, 8000, 10000, 15000]
-  // Timeline lengths for progressive commands. 30s is the ceiling main clamps to.
-  const TIMELINE_DURATION_OPTIONS = [2000, 5000, 10000, 15000, 20000, 30000]
   function formatDuration(ms: number): string {
     if (ms % 1000 === 0) return `${ms / 1000}s`
     return `${(ms / 1000).toFixed(1)}s`
@@ -313,13 +304,18 @@ export function createWhisperPageState() {
   function isTimeline(command: WhisperCommand): boolean {
     return command.timeline === true
   }
+  /** True when the timeline is long enough to warrant the soft warning. */
+  function timelineTooLong(command: WhisperCommand): boolean {
+    return clampTimelineDuration(command.durationMs) > TIMELINE_WARN_MS
+  }
   /** Ruler tick positions (percent) for the dope sheet. */
   function timelineTicks(command: WhisperCommand): number[] {
     const total = clampTimelineDuration(command.durationMs)
-    const step = total <= 5000 ? 1000 : total <= 15000 ? 2000 : 5000
+    if (total <= 0) return [0]
+    const step = total <= 5000 ? 1000 : total <= 15000 ? 2000 : total <= 60000 ? 5000 : 15000
     const ticks: number[] = []
     for (let ms = 0; ms <= total; ms += step) {
-      ticks.push(total > 0 ? (ms / total) * 100 : 0)
+      ticks.push((ms / total) * 100)
     }
     return ticks
   }
@@ -442,6 +438,7 @@ export function createWhisperPageState() {
     status,
     commands,
     autostart,
+    spokenValues,
     transcript,
     inputLevel,
     gateOpen,
@@ -488,7 +485,7 @@ export function createWhisperPageState() {
     reverseBoolDisplay,
     fireInput,
     GRADUAL_DURATION_OPTIONS,
-    TIMELINE_DURATION_OPTIONS,
+    TIMELINE_WARN_MS,
     clampGradualDuration,
     clampTimelineDuration,
     clampTimelineOffset,
@@ -496,6 +493,7 @@ export function createWhisperPageState() {
     timelinePercent,
     rampPercent,
     isTimeline,
+    timelineTooLong,
     timelineTicks,
     // handlers
     addCommand,
@@ -511,6 +509,7 @@ export function createWhisperPageState() {
     setSpokenValueKey,
     setSpokenValueNumber,
     removeSpokenValue,
+    saveSpokenValues,
     setReverseBool,
     onBoolValueChange,
     onParamTypeChange,

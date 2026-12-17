@@ -129,6 +129,9 @@ const defaultStatus: WhisperStatus = {
 // transcript/status survive page navigation
 const status = ref<WhisperStatus>({ ...defaultStatus })
 const commands = ref<WhisperCommand[]>([])
+// Global spoken keys shared by every command. The phrase comes first, then
+// the key, so "set my scale big" maps "big" to whatever number is configured.
+const spokenValues = ref<WhisperSpokenValue[]>([])
 const autostart = ref(false)
 // Whisper has no per-chunk partial results — emit a single placeholder string
 // the UI can show while the engine is "listening for an utterance"
@@ -245,6 +248,7 @@ async function refreshConfig() {
   const config = await api.whisperGetConfig()
   if (config) {
     commands.value = config.commands || []
+    spokenValues.value = normalizeSpokenValues((config as any).spokenValues)
     dirtyCommandIds.value = new Set()
     ensureCollapsedOnFirstLoad(commands.value)
   }
@@ -270,8 +274,9 @@ async function refreshDevices() {
 export const GRADUAL_MAX_MS = 15_000
 export const GRADUAL_MIN_MS = 100
 export const GRADUAL_DEFAULT_MS = 2_000
-// Mirrors TIMELINE_MAX_MS in main/containers/whisper/whisper.ts.
-export const TIMELINE_MAX_MS = 30_000
+// Soft ceiling for a timeline command. The UI warns above this but does not
+// block it — a long timeline is allowed, it just schedules more timers.
+export const TIMELINE_WARN_MS = 30_000
 export const TIMELINE_DEFAULT_MS = 10_000
 
 /** Clamp a ramp length into the range the UI offers and the addon accepts. */
@@ -280,16 +285,16 @@ export function clampGradualDuration(raw: number | undefined): number {
   return Math.min(GRADUAL_MAX_MS, Math.max(GRADUAL_MIN_MS, Math.round(raw)))
 }
 
-/** Clamp a progressive command's total timeline length. */
+/** Normalise a timeline length. No hard ceiling — only a non-negative integer. */
 export function clampTimelineDuration(raw: number | undefined): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return TIMELINE_DEFAULT_MS
-  return Math.min(TIMELINE_MAX_MS, Math.max(0, Math.round(raw)))
+  return Math.max(0, Math.round(raw))
 }
 
-/** Clamp a parameter's offset within the command timeline. */
+/** Normalise a parameter's offset within the command timeline. */
 export function clampTimelineOffset(raw: number | undefined): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0
-  return Math.min(TIMELINE_MAX_MS, Math.max(0, Math.round(raw)))
+  return Math.max(0, Math.round(raw))
 }
 
 /** Drop blank keys and non-numeric values so a half-typed row never persists. */
@@ -326,6 +331,7 @@ function coerceValue(raw: string | number | boolean | null | undefined, type: Wh
 
 function buildPayload() {
   return {
+    spokenValues: normalizeSpokenValues(spokenValues.value),
     commands: JSON.parse(JSON.stringify(commands.value.map(normalizeCommand)))
   }
 }
@@ -345,6 +351,8 @@ export function normalizeCommand(command: WhisperCommand): WhisperCommand {  ret
     matchType: command.matchType,
     enabled: !!command.enabled,
     extractValue: !!command.extractValue,
+    // Legacy per-command keys are preserved so an old config does not lose
+    // them on save; the UI edits the global list instead.
     spokenValues: normalizeSpokenValues(command.spokenValues),
     timeline: !!command.timeline,
     durationMs: clampTimelineDuration(command.durationMs),
@@ -534,9 +542,20 @@ export function useWhisper() {
     transcript.value = []
   }
 
+  /** Persist the global spoken-key list without touching command dirty state. */
+  async function saveSpokenValues(): Promise<{ success: boolean; error?: string }> {
+    try {
+      await persistAll()
+      return { success: true }
+    } catch (err) {
+      return { success: false, error: (err as Error).message }
+    }
+  }
+
   return {
     status,
     commands,
+    spokenValues,
     autostart,
     partial,
     transcript,
@@ -569,6 +588,7 @@ export function useWhisper() {
     isDirty,
     isSaving,
     normalizeCommand,
-    clearTranscript
+    clearTranscript,
+    saveSpokenValues
   }
 }

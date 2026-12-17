@@ -90,8 +90,8 @@ export interface WhisperCommand {
   // Capture a number (digits or spoken words) from the utterance and use it
   // as the value for parameters flagged with useExtractedValue.
   extractValue?: boolean
-  // User-defined spoken keys. The phrase comes first, then the spoken value,
-  // so "set my scale big" maps "big" to whatever number the user configured.
+  // Legacy per-command spoken keys. New configs store them globally on
+  // WhisperConfig.spokenValues; this stays readable so old configs migrate.
   spokenValues?: WhisperSpokenValue[]
   // When true the command is timeline-based: parameters fire at their own
   // startMs within durationMs (the dope-sheet view). When false the command is
@@ -109,6 +109,9 @@ export interface WhisperConfig {
   inputGain: number
   minUtteranceMs: number
   categories: string[]
+  // Global spoken keys shared by every command. The phrase comes first, then
+  // the key, so "set my scale big" maps "big" to whatever number is configured.
+  spokenValues?: WhisperSpokenValue[]
   commands: WhisperCommand[]
   [key: string]: unknown
 }
@@ -814,6 +817,7 @@ class ConfigManager {
       inputGain: typeof stored.inputGain === 'number' ? stored.inputGain : 1,
       minUtteranceMs: typeof stored.minUtteranceMs === 'number' ? stored.minUtteranceMs : 350,
       categories: Array.isArray(stored.categories) ? stored.categories : [],
+      spokenValues: Array.isArray(stored.spokenValues) ? stored.spokenValues : [],
       commands: Array.isArray(stored.commands) ? stored.commands : []
     }
     return { ...this.config.whisper }
