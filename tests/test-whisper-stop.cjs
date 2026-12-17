@@ -407,3 +407,269 @@ describe('whisper gradual commands', () => {
     assert.equal(sends.length, before, 'no OSC may be sent after the engine stops');
   });
 });
+
+// ── Spoken value extraction ──────────────────────────────────────────────
+// A command flagged extractValue pulls a number out of the utterance and uses
+// it for parameters flagged useExtractedValue, so "set my scale to five" can
+// drive a scale parameter without a command per number.
+
+describe('whisper spoken value extraction', () => {
+  beforeEach(() => {
+    FakeWorker.instances.length = 0;
+    FakeWorker.wedged = false;
+    addon = freshAddon();
+  });
+
+  afterEach(() => {
+    try {
+      addon.stop();
+    } catch {
+      /* ignore */
+    }
+  });
+
+  function makeExtractCommand(overrides) {
+    return {
+      id: 'cmd-scale',
+      name: 'Set my scale',
+      phrase: 'set my scale',
+      matchType: 'contains',
+      enabled: true,
+      extractValue: true,
+      parameters: [
+        {
+          address: '/avatar/parameters/Scale',
+          type: 'f',
+          value: 1,
+          reverseValue: null,
+          mode: 'normal',
+          useExtractedValue: true,
+          ...overrides
+        }
+      ]
+    };
+  }
+
+  test('a spoken number word becomes the parameter value', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    const command = makeExtractCommand();
+    whisperConfig.commands = [command];
+    addon.matchCommands('set my scale to five');
+    await tick(50);
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0].value, 5);
+  });
+
+  test('a digit in the utterance wins over words', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    whisperConfig.commands = [makeExtractCommand()];
+    addon.matchCommands('set my scale to 2.5');
+    await tick(50);
+    assert.equal(sends[0].value, 2.5);
+  });
+
+  test('a compound number word parses as one value', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    whisperConfig.commands = [makeExtractCommand()];
+    addon.matchCommands('set my scale to twenty five');
+    await tick(50);
+    assert.equal(sends[0].value, 25);
+  });
+
+  test('an int parameter rounds the extracted value', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    whisperConfig.commands = [makeExtractCommand({ type: 'i' })];
+    addon.matchCommands('set my scale to 2.6');
+    await tick(50);
+    assert.equal(sends[0].value, 3);
+  });
+
+  test('a parameter without useExtractedValue keeps its configured value', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    whisperConfig.commands = [makeExtractCommand({ useExtractedValue: false, value: 1 })];
+    addon.matchCommands('set my scale to five');
+    await tick(50);
+    assert.equal(sends[0].value, 1);
+  });
+
+  test('a command without extractValue ignores spoken numbers', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    const command = makeExtractCommand({ value: 1 })
+    command.extractValue = false
+    whisperConfig.commands = [command];
+    addon.matchCommands('set my scale to five');
+    await tick(50);
+    assert.equal(sends[0].value, 1);
+  });
+
+  test('a user-defined spoken key maps to its configured number', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    const command = makeExtractCommand();
+    command.spokenValues = [{ key: 'big', value: 2.5 }];
+    whisperConfig.commands = [command];
+    addon.matchCommands('set my scale big');
+    await tick(50);
+    assert.equal(sends[0].value, 2.5);
+  });
+
+  test('a spoken key wins over a number word in the same utterance', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    const command = makeExtractCommand();
+    command.spokenValues = [{ key: 'big', value: 2.5 }];
+    whisperConfig.commands = [command];
+    addon.matchCommands('set my scale big five');
+    await tick(50);
+    assert.equal(sends[0].value, 2.5);
+  });
+
+  test('a spoken key only matches as a whole word', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    const command = makeExtractCommand();
+    command.spokenValues = [{ key: 'big', value: 2.5 }];
+    whisperConfig.commands = [command];
+    addon.matchCommands('set my scale bigger');
+    await tick(50);
+    assert.equal(sends[0].value, 1, 'bigger must not match the key big');
+  });
+
+  test('the longest matching spoken key wins', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    const command = makeExtractCommand();
+    command.spokenValues = [{ key: 'big', value: 2 }, { key: 'big big', value: 9 }];
+    whisperConfig.commands = [command];
+    addon.matchCommands('set my scale big big');
+    await tick(50);
+    assert.equal(sends[0].value, 9);
+  });
+});
+
+// ── Progressive (timed) commands ─────────────────────────────────────────
+// A parameter with startMs waits before firing, so one utterance can stagger a
+// float ramp and a bool switch across a timeline.
+
+describe('whisper progressive commands', () => {
+  beforeEach(() => {
+    FakeWorker.instances.length = 0;
+    FakeWorker.wedged = false;
+    addon = freshAddon();
+  });
+
+  afterEach(() => {
+    try {
+      addon.stop();
+    } catch {
+      /* ignore */
+    }
+  });
+
+  test('a delayed parameter fires after its startMs', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    const command = {
+      id: 'cmd-timed',
+      name: 'Timed',
+      phrase: 'timed',
+      matchType: 'contains',
+      enabled: true,
+      timeline: true,
+      parameters: [
+        { address: '/avatar/parameters/A', type: 'f', value: 1, mode: 'normal', startMs: 0 },
+        { address: '/avatar/parameters/B', type: 'bool', value: true, mode: 'normal', startMs: 200 }
+      ]
+    };
+    whisperConfig.commands = [command];
+    addon.matchCommands('timed');
+    await tick(50);
+    assert.equal(sends.length, 1, 'only the immediate parameter has fired');
+    assert.equal(sends[0].address, '/avatar/parameters/A');
+    await tick(250);
+    assert.equal(sends.length, 2, 'the delayed parameter must fire');
+    assert.equal(sends[1].address, '/avatar/parameters/B');
+  });
+
+  test('stopping the engine cancels a pending timeline fire', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    const command = {
+      id: 'cmd-timed',
+      name: 'Timed',
+      phrase: 'timed',
+      matchType: 'contains',
+      enabled: true,
+      timeline: true,
+      parameters: [
+        { address: '/avatar/parameters/B', type: 'bool', value: true, mode: 'normal', startMs: 300 }
+      ]
+    };
+    whisperConfig.commands = [command];
+    addon.matchCommands('timed');
+    await tick(50);
+    addon.stop();
+    await tick(400);
+    assert.equal(sends.length, 0, 'no OSC may be sent after the engine stops');
+  });
+
+  test('a normal command ignores startMs and fires everything at once', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    const command = {
+      id: 'cmd-normal',
+      name: 'Normal',
+      phrase: 'normal',
+      matchType: 'contains',
+      enabled: true,
+      timeline: false,
+      parameters: [
+        { address: '/avatar/parameters/A', type: 'f', value: 1, mode: 'normal', startMs: 0 },
+        { address: '/avatar/parameters/B', type: 'bool', value: true, mode: 'normal', startMs: 500 }
+      ]
+    };
+    whisperConfig.commands = [command];
+    addon.matchCommands('normal');
+    await tick(50);
+    assert.equal(sends.length, 2, 'a normal command must not delay any parameter');
+  });
+
+  test('a delayed gradual ramp starts at its offset', async () => {
+    const { osc, sends } = captureOsc();
+    addon.oscService = osc;
+    const command = {
+      id: 'cmd-timed-ramp',
+      name: 'Timed ramp',
+      phrase: 'timed ramp',
+      matchType: 'contains',
+      enabled: true,
+      timeline: true,
+      parameters: [
+        {
+          address: '/avatar/parameters/Lights',
+          type: 'f',
+          value: 1,
+          reverseValue: 0,
+          mode: 'gradual',
+          durationMs: 300,
+          startMs: 200
+        }
+      ]
+    };
+    whisperConfig.commands = [command];
+    addon.matchCommands('timed ramp');
+    await tick(100);
+    assert.equal(sends.length, 0, 'the ramp must not start before its offset');
+    await tick(600);
+    assert.ok(sends.length >= 3, 'the ramp must run after its offset');
+    assert.equal(sends[sends.length - 1].value, 1);
+  });
+});
+
+

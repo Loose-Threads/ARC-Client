@@ -64,6 +64,19 @@ export interface WhisperCommandParam {
   mode?: 'normal' | 'gradual'
   // Ramp length for 'gradual'. Clamped to GRADUAL_MAX_MS when fired.
   durationMs?: number
+  // Offset into the command timeline (ms) before this parameter fires. Lets a
+  // command stagger a float ramp and a bool switch across one utterance.
+  startMs?: number
+  // When the command extracts a value from the transcript, this parameter
+  // takes the extracted value instead of its configured one.
+  useExtractedValue?: boolean
+}
+
+export interface WhisperSpokenValue {
+  // What the user says after the phrase, e.g. "big" or "five".
+  key: string
+  // The number to send when that key is heard.
+  value: number
 }
 
 export interface WhisperCommand {
@@ -74,6 +87,18 @@ export interface WhisperCommand {
   matchType: 'exact' | 'contains'
   enabled: boolean
   category?: string
+  // Capture a number (digits or spoken words) from the utterance and use it
+  // as the value for parameters flagged with useExtractedValue.
+  extractValue?: boolean
+  // User-defined spoken keys. The phrase comes first, then the spoken value,
+  // so "set my scale big" maps "big" to whatever number the user configured.
+  spokenValues?: WhisperSpokenValue[]
+  // When true the command is timeline-based: parameters fire at their own
+  // startMs within durationMs (the dope-sheet view). When false the command is
+  // normal and every parameter fires immediately.
+  timeline?: boolean
+  // Total timeline length (ms) for a timeline command.
+  durationMs?: number
   parameters: WhisperCommandParam[]
 }
 

@@ -11,6 +11,17 @@ export interface WhisperCommandParam {
   // durationMs so a light or blend shape eases instead of snapping.
   mode?: 'normal' | 'gradual'
   durationMs?: number
+  // Offset into the command timeline (ms) before this parameter fires.
+  startMs?: number
+  // Take the value extracted from the transcript instead of the configured one.
+  useExtractedValue?: boolean
+}
+
+export interface WhisperSpokenValue {
+  // What the user says after the phrase, e.g. "big" or "five".
+  key: string
+  // The number to send when that key is heard.
+  value: number
 }
 
 export interface WhisperCommand {
@@ -20,6 +31,15 @@ export interface WhisperCommand {
   reversePhrase?: string
   matchType: 'exact' | 'contains'
   enabled: boolean
+  // Capture a number from the utterance for parameters flagged useExtractedValue.
+  extractValue?: boolean
+  // User-defined spoken keys. The phrase comes first, then the spoken value.
+  spokenValues?: WhisperSpokenValue[]
+  // When true the command is timeline-based: parameters fire at their own
+  // startMs within durationMs. When false every parameter fires immediately.
+  timeline?: boolean
+  // Total timeline length (ms) for a timeline command.
+  durationMs?: number
   parameters: WhisperCommandParam[]
 }
 
@@ -93,7 +113,7 @@ const defaultStatus: WhisperStatus = {
   engineState: 'stopped',
   modelState: 'missing',
   modelPath: null,
-  modelListUrl: 'https://github.com/ggerganov/whisper.cpp/tree/main/models',
+  modelListUrl: 'https://huggingface.co/ggerganov/whisper.cpp/tree/main',
   sampleRate: null,
   inputDeviceId: null,
   minInputLevel: 1,
@@ -250,11 +270,40 @@ async function refreshDevices() {
 export const GRADUAL_MAX_MS = 15_000
 export const GRADUAL_MIN_MS = 100
 export const GRADUAL_DEFAULT_MS = 2_000
+// Mirrors TIMELINE_MAX_MS in main/containers/whisper/whisper.ts.
+export const TIMELINE_MAX_MS = 30_000
+export const TIMELINE_DEFAULT_MS = 10_000
 
 /** Clamp a ramp length into the range the UI offers and the addon accepts. */
 export function clampGradualDuration(raw: number | undefined): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return GRADUAL_DEFAULT_MS
   return Math.min(GRADUAL_MAX_MS, Math.max(GRADUAL_MIN_MS, Math.round(raw)))
+}
+
+/** Clamp a progressive command's total timeline length. */
+export function clampTimelineDuration(raw: number | undefined): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return TIMELINE_DEFAULT_MS
+  return Math.min(TIMELINE_MAX_MS, Math.max(0, Math.round(raw)))
+}
+
+/** Clamp a parameter's offset within the command timeline. */
+export function clampTimelineOffset(raw: number | undefined): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0
+  return Math.min(TIMELINE_MAX_MS, Math.max(0, Math.round(raw)))
+}
+
+/** Drop blank keys and non-numeric values so a half-typed row never persists. */
+export function normalizeSpokenValues(raw: unknown): WhisperSpokenValue[] {
+  if (!Array.isArray(raw)) return []
+  const out: WhisperSpokenValue[] = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue
+    const key = typeof (entry as any).key === 'string' ? (entry as any).key.trim() : ''
+    const value = Number((entry as any).value)
+    if (!key || !Number.isFinite(value)) continue
+    out.push({ key, value })
+  }
+  return out
 }
 
 function coerceValue(raw: string | number | boolean | null | undefined, type: WhisperCommandParam['type']): string | number | boolean | undefined {  if (raw === undefined || raw === null || raw === '') return undefined
@@ -295,6 +344,10 @@ export function normalizeCommand(command: WhisperCommand): WhisperCommand {  ret
     reversePhrase: command.reversePhrase?.trim() || undefined,
     matchType: command.matchType,
     enabled: !!command.enabled,
+    extractValue: !!command.extractValue,
+    spokenValues: normalizeSpokenValues(command.spokenValues),
+    timeline: !!command.timeline,
+    durationMs: clampTimelineDuration(command.durationMs),
     parameters: command.parameters
       .filter(param => param.address.trim())
       .map(param => ({
@@ -308,7 +361,9 @@ export function normalizeCommand(command: WhisperCommand): WhisperCommand {  ret
         // storing 'gradual' on them would be a setting that silently does
         // nothing — normalise them back to 'normal'.
         mode: param.mode === 'gradual' && (param.type === 'f' || param.type === 'i') ? 'gradual' : 'normal',
-        durationMs: clampGradualDuration(param.durationMs)
+        durationMs: clampGradualDuration(param.durationMs),
+        startMs: clampTimelineOffset(param.startMs),
+        useExtractedValue: !!param.useExtractedValue
       }))
   }
 }

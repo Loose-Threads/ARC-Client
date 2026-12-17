@@ -6,7 +6,7 @@
 // Call createWhisperPageState() once from <script setup>.
 // ====
 import { computed, onMounted, ref, watch } from 'vue'
-import { useWhisper, clampGradualDuration, GRADUAL_DEFAULT_MS, type WhisperCommand, type WhisperCommandParam, type WhisperPreflightResult } from '../composables/useWhisper'
+import { useWhisper, clampGradualDuration, clampTimelineDuration, clampTimelineOffset, GRADUAL_DEFAULT_MS, TIMELINE_DEFAULT_MS, type WhisperCommand, type WhisperCommandParam, type WhisperPreflightResult } from '../composables/useWhisper'
 import { useElectronAPI } from '../composables/useElectronAPI'
 
 export function createWhisperPageState() {
@@ -102,6 +102,9 @@ export function createWhisperPageState() {
   const downloading = computed(() =>
     downloadProgress.value?.state === 'downloading' || downloadProgress.value?.state === 'extracting'
   )
+  // The bundled tiny model is only worth offering when there is no usable
+  // model on disk. Once a model is ready the download button is noise.
+  const canDownloadModel = computed(() => status.value.modelState !== 'ready' && !downloading.value)
   const downloadLabel = computed(() => {
     const progress = downloadProgress.value
     if (!progress) return ''
@@ -139,7 +142,7 @@ export function createWhisperPageState() {
     return new Date(at).toLocaleTimeString()
   }
   function newParam(): WhisperCommandParam {
-    return { address: '/avatar/parameters/', type: 'f', value: '1', reverseValue: null }
+    return { address: '/avatar/parameters/', type: 'f', value: '1', reverseValue: null, startMs: 0, useExtractedValue: false }
   }
   function newCommand(): WhisperCommand {
     return {
@@ -149,6 +152,10 @@ export function createWhisperPageState() {
       reversePhrase: '',
       matchType: 'contains',
       enabled: true,
+      extractValue: false,
+      spokenValues: [],
+      timeline: false,
+      durationMs: TIMELINE_DEFAULT_MS,
       parameters: [newParam()]
     }
   }
@@ -173,6 +180,72 @@ export function createWhisperPageState() {
     } catch (err) {
       console.error('Failed to add parameter', err)
     }
+  }
+  async function removeParam(command: WhisperCommand, paramIndex: number) {
+    if (paramIndex < 0 || paramIndex >= command.parameters.length) return
+    command.parameters.splice(paramIndex, 1)
+    try {
+      await saveCommand(command.id)
+    } catch (err) {
+      console.error('Failed to remove parameter', err)
+    }
+  }
+  function setParamStart(commandId: string, paramIndex: number, ms: number) {
+    const command = commands.value.find(c => c.id === commandId)
+    if (!command) return
+    const param = command.parameters[paramIndex]
+    if (!param) return
+    param.startMs = clampTimelineOffset(ms)
+    fireInput(commandId)
+  }
+  function setParamUseExtracted(commandId: string, paramIndex: number, checked: boolean) {
+    const command = commands.value.find(c => c.id === commandId)
+    if (!command) return
+    const param = command.parameters[paramIndex]
+    if (!param) return
+    param.useExtractedValue = checked
+    fireInput(commandId)
+  }
+  function setCommandExtractValue(commandId: string, checked: boolean) {
+    const command = commands.value.find(c => c.id === commandId)
+    if (!command) return
+    command.extractValue = checked
+    fireInput(commandId)
+  }
+  function setCommandDuration(commandId: string, ms: number) {
+    const command = commands.value.find(c => c.id === commandId)
+    if (!command) return
+    command.durationMs = clampTimelineDuration(ms)
+    fireInput(commandId)
+  }
+  function addSpokenValue(commandId: string) {
+    const command = commands.value.find(c => c.id === commandId)
+    if (!command) return
+    if (!Array.isArray(command.spokenValues)) command.spokenValues = []
+    command.spokenValues.push({ key: '', value: 0 })
+    fireInput(commandId)
+  }
+  function setSpokenValueKey(commandId: string, index: number, key: string) {
+    const command = commands.value.find(c => c.id === commandId)
+    if (!command) return
+    const entry = command.spokenValues?.[index]
+    if (!entry) return
+    entry.key = key
+    fireInput(commandId)
+  }
+  function setSpokenValueNumber(commandId: string, index: number, value: number) {
+    const command = commands.value.find(c => c.id === commandId)
+    if (!command) return
+    const entry = command.spokenValues?.[index]
+    if (!entry) return
+    entry.value = Number.isFinite(value) ? value : 0
+    fireInput(commandId)
+  }
+  function removeSpokenValue(commandId: string, index: number) {
+    const command = commands.value.find(c => c.id === commandId)
+    if (!command || !Array.isArray(command.spokenValues)) return
+    command.spokenValues.splice(index, 1)
+    fireInput(commandId)
   }
   function setReverseBool(commandId: string, paramIndex: number, raw: string) {
     const command = commands.value.find(c => c.id === commandId)
@@ -217,9 +290,47 @@ export function createWhisperPageState() {
   // Gradual ramps: the durations the UI offers. 15s is the documented ceiling
   // and clampGradualDuration enforces it, so the list cannot drift past it.
   const GRADUAL_DURATION_OPTIONS = [500, 1000, 2000, 3000, 4000, 5000, 8000, 10000, 15000]
+  // Timeline lengths for progressive commands. 30s is the ceiling main clamps to.
+  const TIMELINE_DURATION_OPTIONS = [2000, 5000, 10000, 15000, 20000, 30000]
   function formatDuration(ms: number): string {
     if (ms % 1000 === 0) return `${ms / 1000}s`
     return `${(ms / 1000).toFixed(1)}s`
+  }
+  /** Position of a parameter's fire point as a percentage of the command timeline. */
+  function timelinePercent(command: WhisperCommand, param: WhisperCommandParam): number {
+    const total = clampTimelineDuration(command.durationMs)
+    if (total <= 0) return 0
+    const offset = clampTimelineOffset(param.startMs)
+    return Math.min(100, Math.max(0, (offset / total) * 100))
+  }
+  /** Width of a gradual ramp bar as a percentage of the command timeline. */
+  function rampPercent(command: WhisperCommand, param: WhisperCommandParam): number {
+    const total = clampTimelineDuration(command.durationMs)
+    if (total <= 0) return 0
+    const ramp = clampGradualDuration(param.durationMs)
+    return Math.min(100, Math.max(0, (ramp / total) * 100))
+  }
+  function isTimeline(command: WhisperCommand): boolean {
+    return command.timeline === true
+  }
+  /** Ruler tick positions (percent) for the dope sheet. */
+  function timelineTicks(command: WhisperCommand): number[] {
+    const total = clampTimelineDuration(command.durationMs)
+    const step = total <= 5000 ? 1000 : total <= 15000 ? 2000 : 5000
+    const ticks: number[] = []
+    for (let ms = 0; ms <= total; ms += step) {
+      ticks.push(total > 0 ? (ms / total) * 100 : 0)
+    }
+    return ticks
+  }
+  function setCommandTimeline(commandId: string, enabled: boolean) {
+    const command = commands.value.find(c => c.id === commandId)
+    if (!command) return
+    command.timeline = enabled
+    if (enabled && command.durationMs === undefined) {
+      command.durationMs = TIMELINE_DEFAULT_MS
+    }
+    fireInput(commandId)
   }
   function setParamMode(commandId: string, paramIndex: number, mode: 'normal' | 'gradual') {
     const command = commands.value.find(c => c.id === commandId)
@@ -296,10 +407,18 @@ export function createWhisperPageState() {
     }
     const result = await updateSettings({ modelPath: file })
     if (!result?.success) {
-      modelDirError.value = result?.error || 'File is not a valid Whisper ggml model'
-    } else {
-      modelPathDraft.value = ''
+      modelDirError.value = result?.error || 'Could not save the model path'
+      return
     }
+    // The path is saved either way, but an invalid file must not look like a
+    // successful apply — the status push already carries the new modelState.
+    if (status.value.modelState !== 'ready') {
+      modelDirError.value = status.value.modelState === 'missing'
+        ? 'No file exists at that path.'
+        : 'File is not a valid Whisper ggml model (missing ggml magic or below 50 MB).'
+      return
+    }
+    modelPathDraft.value = ''
   }
   async function clearModelPath() {
     modelDirError.value = ''
@@ -359,6 +478,7 @@ export function createWhisperPageState() {
     modelStateText,
     downloading,
     downloadLabel,
+    canDownloadModel,
     hasCommands,
     // helpers
     isCollapsed,
@@ -368,12 +488,29 @@ export function createWhisperPageState() {
     reverseBoolDisplay,
     fireInput,
     GRADUAL_DURATION_OPTIONS,
+    TIMELINE_DURATION_OPTIONS,
     clampGradualDuration,
+    clampTimelineDuration,
+    clampTimelineOffset,
     formatDuration,
+    timelinePercent,
+    rampPercent,
+    isTimeline,
+    timelineTicks,
     // handlers
     addCommand,
     removeCommand,
     addParam,
+    removeParam,
+    setParamStart,
+    setParamUseExtracted,
+    setCommandExtractValue,
+    setCommandDuration,
+    setCommandTimeline,
+    addSpokenValue,
+    setSpokenValueKey,
+    setSpokenValueNumber,
+    removeSpokenValue,
     setReverseBool,
     onBoolValueChange,
     onParamTypeChange,

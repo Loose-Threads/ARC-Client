@@ -190,7 +190,7 @@ type WorkerEvent =
 
 const MODEL_NAME = 'ggml-tiny.en.bin'
 const MODEL_URL = `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${MODEL_NAME}`
-const MODEL_LIST_URL = 'https://github.com/ggerganov/whisper.cpp/tree/main/models'
+const MODEL_LIST_URL = 'https://huggingface.co/ggerganov/whisper.cpp/tree/main'
 const MODEL_MIN_BYTES = 50 * 1024 * 1024
 const GGML_MAGIC = 0x67676d6c // "lmgg" little-endian
 const WHISPER_SAMPLE_RATE = 16000
@@ -209,6 +209,94 @@ const GRADUAL_MIN_MS = 100
 // ~30 Hz is smooth to the eye and cheap on the OSC path (a 15s ramp is ~450
 // datagrams, which is nothing next to normal avatar parameter traffic).
 const GRADUAL_TICK_MS = 33
+// Ceiling for a progressive command's timeline. Matches the UI's duration
+// options so a saved value can never schedule a timer the UI cannot show.
+const TIMELINE_MAX_MS = 30_000
+
+// Spoken number words. Whisper transcribes "five" as a word, not a digit, so
+// value extraction has to understand both forms.
+const NUMBER_WORDS: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50,
+  sixty: 60, seventy: 70, eighty: 80, ninety: 90
+}
+const SCALE_WORDS: Record<string, number> = { hundred: 100, thousand: 1000 }
+
+/**
+ * Parse a run of spoken number words ("twenty five" → 25, "one hundred" → 100).
+ * Returns the last complete run so "set it to five" does not get confused by an
+ * earlier stray word.
+ */
+function parseNumberWords(tokens: string[]): { number: number, raw: string } | null {
+  let total = 0
+  let current = 0
+  let matched: string[] = []
+  let best: { number: number, raw: string } | null = null
+  const flush = () => {
+    if (!matched.length) return
+    total += current
+    best = { number: total, raw: matched.join(' ') }
+    total = 0
+    current = 0
+    matched = []
+  }
+  for (const token of tokens) {
+    if (token in NUMBER_WORDS) {
+      current += NUMBER_WORDS[token]
+      matched.push(token)
+    } else if (token in SCALE_WORDS) {
+      current = (current || 1) * SCALE_WORDS[token]
+      matched.push(token)
+    } else {
+      flush()
+    }
+  }
+  flush()
+  return best
+}
+
+/**
+ * Pull a number out of an utterance, ignoring the trigger phrase itself so a
+ * phrase like "set scale to two" does not match its own "two".
+ *
+ * Order of precedence:
+ *   1. A user-defined spoken key (the phrase comes first, then the key).
+ *   2. A digit in the remainder.
+ *   3. Spoken number words.
+ */
+function extractSpokenValue(
+  text: string,
+  phrase: string,
+  spokenValues?: Array<{ key: string, value: number }>
+): { number: number, raw: string } | null {
+  const lower = text.toLowerCase()
+  const phraseLower = phrase.toLowerCase()
+  const idx = phraseLower ? lower.indexOf(phraseLower) : -1
+  const remainder = idx >= 0
+    ? `${lower.slice(0, idx)} ${lower.slice(idx + phraseLower.length)}`
+    : lower
+  // User keys win: they are explicit, so "big" must beat any stray number word.
+  if (Array.isArray(spokenValues) && spokenValues.length) {
+    const sorted = [...spokenValues]
+      .filter(entry => entry && typeof entry.key === 'string' && entry.key.trim() && Number.isFinite(entry.value))
+      .sort((a, b) => b.key.trim().length - a.key.trim().length)
+    for (const entry of sorted) {
+      const key = entry.key.trim().toLowerCase()
+      const pattern = new RegExp(`(?:^|[^a-z0-9])${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`)
+      if (pattern.test(remainder)) {
+        return { number: entry.value, raw: entry.key.trim() }
+      }
+    }
+  }
+  const digitMatch = remainder.match(/-?\d+(?:\.\d+)?/)
+  if (digitMatch) {
+    const value = Number(digitMatch[0])
+    if (Number.isFinite(value)) return { number: value, raw: digitMatch[0] }
+  }
+  const tokens = remainder.split(/[^a-z]+/).filter(Boolean)
+  return parseNumberWords(tokens)
+}
 
 // ── Worker resolution ─────────────────────────────────────────────
 
@@ -1372,11 +1460,11 @@ export class WhisperAddon {
     for (const cmd of commands) {
       if (!cmd || !cmd.enabled) continue
       if (cmd.phrase && WhisperAddon.textMatches(text, cmd.phrase, cmd.matchType)) {
-        this.fireCommand(cmd, 'forward')
+        this.fireCommand(cmd, 'forward', text)
         return
       }
       if (cmd.reversePhrase && WhisperAddon.textMatches(text, cmd.reversePhrase, cmd.matchType)) {
-        this.fireCommand(cmd, 'reverse')
+        this.fireCommand(cmd, 'reverse', text)
         return
       }
     }
@@ -1395,16 +1483,33 @@ export class WhisperAddon {
   // the same command replaces its ramp instead of stacking a second one, so
   // saying "lights up" twice does not double the send rate.
   private ramps = new Map<string, ReturnType<typeof setInterval>>()
+  // Delayed parameter fires for progressive commands, keyed the same way so a
+  // repeat of the command replaces its pending timers instead of stacking.
+  private pending = new Map<string, ReturnType<typeof setTimeout>>()
 
-  /** Stop every in-flight gradual ramp. Called on stop() and on disable. */
+  /** Stop every in-flight gradual ramp and pending timeline fire. */
   private clearRamps(): void {
     for (const timer of this.ramps.values()) clearInterval(timer)
     this.ramps.clear()
+    for (const timer of this.pending.values()) clearTimeout(timer)
+    this.pending.clear()
   }
 
-  private fireCommand(cmd: WhisperCommand, direction: 'forward' | 'reverse'): void {
+  private fireCommand(cmd: WhisperCommand, direction: 'forward' | 'reverse', transcript = ''): void {
     if (!this.oscService) return
-    for (const p of cmd.parameters) {
+    // Value extraction: pull a number out of the utterance once per command so
+    // every flagged parameter gets the same value.
+    let extracted: number | null = null
+    if (cmd.extractValue) {
+      const phrase = direction === 'forward' ? cmd.phrase : (cmd.reversePhrase || cmd.phrase)
+      const found = extractSpokenValue(transcript, phrase, cmd.spokenValues)
+      if (found) {
+        extracted = found.number
+        debug.info(`[whisper] extracted value ${found.number} from "${found.raw}" [cmd: ${cmd.name}]`)
+      }
+    }
+    for (let paramIndex = 0; paramIndex < cmd.parameters.length; paramIndex++) {
+      const p = cmd.parameters[paramIndex]
       // Reverse resolution: explicit reverseValue wins; otherwise bool
       // params AUTO-INVERT the forward value (the UI's "Auto (inverted)"
       // option promises this and previously lied — main sent the same
@@ -1417,33 +1522,26 @@ export class WhisperAddon {
           value = !p.value
         }
       }
-      // Gradual only makes sense for a numeric target. Bool/string params are
-      // discrete, so they always fire in one step regardless of the setting.
-      const numeric = p.type === 'f' || p.type === 'i'
-      if (p.mode === 'gradual' && numeric) {
-        const target = typeof value === 'number' ? value : Number(value)
-        if (Number.isFinite(target)) {
-          // Ramp from the value this direction would otherwise have started
-          // at: forward starts from the reverse value, reverse from the
-          // forward value. Falling back to 0 keeps a fresh param sane.
-          const from = this.resolveRampStart(p, direction, target)
-          this.startRamp(p, direction, from, target, p.durationMs)
-          continue
-        }
-        debug.warn(`[whisper] gradual command ${cmd.name}: non-numeric target ${JSON.stringify(value)}, sending in one step`)
+      if (extracted !== null && p.useExtractedValue) {
+        value = p.type === 'i' ? Math.round(extracted) : extracted
       }
-      debug.info(
-        `[whisper] OSC → ${p.address} = ${JSON.stringify(value)} (${direction}) [cmd: ${cmd.name}]`
-      )
-      // Pass a fully-typed OSC arg list (matches the OscServiceLike
-      // interface). The concrete OscService.sendOscArgs sanitizes
-      // NaN/Infinity numeric values and maps bool args to T/F tags.
-      try {
-        this.oscService.sendOscArgs(p.address, [{ type: p.type, value: value as number | string | boolean }])
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err)
-        debug.warn(`[whisper] OSC send failed for ${p.address}: ${message}`)
+      // Only a timeline command honours per-parameter offsets. A normal
+      // command fires everything at once even if a stale startMs is stored.
+      const startMs = cmd.timeline
+        ? Math.max(0, Math.min(TIMELINE_MAX_MS, Math.round(p.startMs ?? 0)))
+        : 0
+      if (startMs > 0) {
+        const key = `${cmd.id}\u0000${paramIndex}\u0000${direction}`
+        const existing = this.pending.get(key)
+        if (existing) clearTimeout(existing)
+        const timer = setTimeout(() => {
+          this.pending.delete(key)
+          this.sendParam(cmd, p, direction, value)
+        }, startMs)
+        this.pending.set(key, timer)
+        continue
       }
+      this.sendParam(cmd, p, direction, value)
     }
     this.onResult?.({
       isFinal: true,
@@ -1453,6 +1551,43 @@ export class WhisperAddon {
       matchedCommandName: cmd.name,
       matchedDirection: direction
     })
+  }
+
+  /** Send one parameter, ramping it when the param is a gradual numeric. */
+  private sendParam(
+    cmd: WhisperCommand,
+    p: WhisperCommandParam,
+    direction: 'forward' | 'reverse',
+    value: string | number | boolean
+  ): void {
+    if (!this.oscService) return
+    // Gradual only makes sense for a numeric target. Bool/string params are
+    // discrete, so they always fire in one step regardless of the setting.
+    const numeric = p.type === 'f' || p.type === 'i'
+    if (p.mode === 'gradual' && numeric) {
+      const target = typeof value === 'number' ? value : Number(value)
+      if (Number.isFinite(target)) {
+        // Ramp from the value this direction would otherwise have started
+        // at: forward starts from the reverse value, reverse from the
+        // forward value. Falling back to 0 keeps a fresh param sane.
+        const from = this.resolveRampStart(p, direction, target)
+        this.startRamp(p, direction, from, target, p.durationMs)
+        return
+      }
+      debug.warn(`[whisper] gradual command ${cmd.name}: non-numeric target ${JSON.stringify(value)}, sending in one step`)
+    }
+    debug.info(
+      `[whisper] OSC → ${p.address} = ${JSON.stringify(value)} (${direction}) [cmd: ${cmd.name}]`
+    )
+    // Pass a fully-typed OSC arg list (matches the OscServiceLike
+    // interface). The concrete OscService.sendOscArgs sanitizes
+    // NaN/Infinity numeric values and maps bool args to T/F tags.
+    try {
+      this.oscService.sendOscArgs(p.address, [{ type: p.type, value: value as number | string | boolean }])
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      debug.warn(`[whisper] OSC send failed for ${p.address}: ${message}`)
+    }
   }
 
   /**
