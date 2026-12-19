@@ -825,7 +825,8 @@ const {
 .whisper-command-head input[type='text'],
 .whisper-command-head select,
 .whisper-param-table input,
-.whisper-param-table select {
+.whisper-param-table select,
+.whisper-spoken-row input {
   border: 2px solid var(--input-border);
   border-radius: var(--radius-sm);
   font-family: var(--font-sans);
@@ -834,18 +835,21 @@ const {
   transition: border-color var(--transition-fast), background-color var(--transition-base);
 }
 .whisper-command-head input[type='text'],
-.whisper-command-head select {
+.whisper-command-head select,
+.whisper-spoken-row input {
   padding: var(--space-2) var(--space-3);
   font-size: var(--font-size-sm);
 }
 .whisper-command-head input[type='text']::placeholder,
-.whisper-param-table input::placeholder {
+.whisper-param-table input::placeholder,
+.whisper-spoken-row input::placeholder {
   color: var(--input-placeholder);
 }
 .whisper-command-head input[type='text']:focus,
 .whisper-command-head select:focus,
 .whisper-param-table input:focus,
-.whisper-param-table select:focus {
+.whisper-param-table select:focus,
+.whisper-spoken-row input:focus {
   outline: none;
   border-color: var(--input-focus-border);
   box-shadow: 0 0 0 3px var(--accent-soft);
