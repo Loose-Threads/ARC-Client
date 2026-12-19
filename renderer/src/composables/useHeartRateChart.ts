@@ -221,16 +221,33 @@ export function useHeartRateChart() {
     const range = currentRange()
     setCustomRange(range.fromMs + offsetMs, range.toMs + offsetMs)
   }
+  /** Size of the live preset window, or null when a custom range is active. */
+  function liveWindowMs(): number | null {
+    // An explicit custom range (from the Custom picker) has no live window to
+    // snap back to — only a window derived from a preset by zoom/pan does.
+    if (isCustomRange.value) return null
+    const preset = RANGE_PRESETS[selectedRange.value]
+    if (!preset) return null
+    return preset.fromMs
+  }
   function onZoom(factor: number, centerTimeMs: number) {
-    if (isLive.value) return
     const range = currentRange()
     const rangeMs = range.toMs - range.fromMs
     if (rangeMs <= 0) return
+    // Zooming out while already live has nowhere to go — the live window is
+    // the fully zoomed-out state.
+    if (isLive.value && factor > 1) return
     const clampedCenter = Math.max(range.fromMs, Math.min(range.toMs, centerTimeMs))
     let newRangeMs = rangeMs * factor
     if (newRangeMs < MIN_RANGE_MS) newRangeMs = MIN_RANGE_MS
     if (newRangeMs > MAX_RANGE_MS) newRangeMs = MAX_RANGE_MS
     if (newRangeMs === rangeMs) return
+    // Zooming out to (or past) the live window snaps back to live.
+    const liveMs = liveWindowMs()
+    if (factor > 1 && liveMs !== null && newRangeMs >= liveMs) {
+      goLive()
+      return
+    }
     const ratio = (clampedCenter - range.fromMs) / rangeMs
     let newFrom = clampedCenter - newRangeMs * ratio
     let newTo = clampedCenter + newRangeMs * (1 - ratio)
@@ -262,8 +279,15 @@ export function useHeartRateChart() {
       fetchDebounceTimer = null
     }
   }
+  // Only the interval changes with isLive. stopPolling() also cancels the
+  // pending debounced fetch, so calling it here would swallow the fetch that
+  // setCustomRange() just scheduled — the chart would sit on the old window
+  // until the next poll tick.
   watch(isLive, () => {
-    startPolling()
+    if (pollTimer) clearInterval(pollTimer)
+    pollTimer = setInterval(() => {
+      void fetchData()
+    }, isLive.value ? LIVE_INTERVAL_MS : IDLE_INTERVAL_MS)
   })
   // The graph must follow whichever tracker the user selected — without this
   // the chart keeps showing the previous tracker's history after a switch.
