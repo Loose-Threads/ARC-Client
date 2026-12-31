@@ -4,7 +4,7 @@
 
 **The desktop bridge between VRChat and your ARC-OSC server**
 
-[![Version](https://img.shields.io/badge/version-0.95.6--beta.15-blue.svg)](https://github.com/Loose-Threads/ARC-Client/releases)
+[![Version](https://img.shields.io/badge/version-0.95.6-blue.svg)](https://github.com/Loose-Threads/ARC-Client/releases)
 [![Electron](https://img.shields.io/badge/electron-33.0.0-47848F.svg?logo=electron&logoColor=white)](https://electronjs.org/)
 [![License](https://img.shields.io/badge/license-ComfyChloe%20Non--Commercial%20Copyleft%20License%201.2-lightgrey.svg)](LICENSE)
 [![Status](https://img.shields.io/badge/status-Open%20Beta-brightgreen.svg)]()
