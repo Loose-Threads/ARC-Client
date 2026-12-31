@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Logic lives in the sibling SettingsPage.ts factory — keep this block thin.
 import { createSettingsPageState } from './SettingsPage'
+import MarkdownBlock from '../components/MarkdownBlock.vue'
 const {
   serverUrl,
   activeServer,
@@ -16,6 +17,9 @@ const {
   handleUpdateApplicationSettings,
   loadDebugStats,
   loadMemoryStats,
+  forcedOscMode,
+  forcedOscModeError,
+  setForcedOscMode,
   appearance,
   PRESET_OPTIONS,
   DENSITY_OPTIONS,
@@ -38,6 +42,13 @@ const {
   downloadUpdate,
   installUpdate,
   openReleaseNotes,
+  loadReleaseHistory,
+  patchNotesOpen,
+  togglePatchNotes,
+  formatReleaseDate,
+  releaseHistory,
+  releaseHistoryLoading,
+  releaseHistoryError,
   handleUpdateChannelChange,
   dataDir,
   dataDirBusy,
@@ -204,7 +215,7 @@ const {
           :disabled="updaterBusy"
           @click="downloadUpdate"
         >
-          Download update
+          Download and install
         </button>
         <button
           v-if="updaterStatus.state === 'downloaded'"
@@ -222,6 +233,45 @@ const {
         >
           Release notes
         </button>
+      </div>
+
+      <!-- Patch notes: what changed across versions, readable in the client. -->
+      <div class="patch-notes">
+        <button
+          class="patch-notes-toggle"
+          type="button"
+          :aria-expanded="patchNotesOpen"
+          @click="togglePatchNotes"
+        >
+          <span class="patch-notes-chevron" :class="{ open: patchNotesOpen }">›</span>
+          <span>What's new</span>
+          <span class="patch-notes-hint">changes across versions</span>
+        </button>
+
+        <div v-if="patchNotesOpen" class="patch-notes-body">
+          <p v-if="releaseHistoryLoading" class="patch-notes-muted">Loading release notes…</p>
+          <p v-else-if="releaseHistoryError" class="patch-notes-error">{{ releaseHistoryError }}</p>
+          <p v-else-if="releaseHistory.length === 0" class="patch-notes-muted">
+            No release notes available.
+          </p>
+          <ol v-else class="patch-notes-list">
+            <li v-for="release in releaseHistory" :key="release.version" class="patch-notes-entry">
+              <div class="patch-notes-head">
+                <span class="patch-notes-version">v{{ release.version }}</span>
+                <span v-if="release.prerelease" class="patch-notes-badge">beta</span>
+                <span
+                  v-if="release.version === updaterStatus.currentVersion"
+                  class="patch-notes-badge current"
+                >you are here</span>
+                <span v-if="release.publishedAt" class="patch-notes-date">
+                  {{ formatReleaseDate(release.publishedAt) }}
+                </span>
+              </div>
+              <MarkdownBlock v-if="release.notes" :source="release.notes" class="patch-notes-text" />
+              <p v-else class="patch-notes-muted">No notes were published for this release.</p>
+            </li>
+          </ol>
+        </div>
       </div>
     </div>
 
@@ -327,6 +377,10 @@ const {
           <span>Server notices from staff</span>
         </label>
       </div>
+      <small class="notif-hint">
+        Visitor alerts are chosen per panel on the main dashboard, not here —
+        tick "Notify on connect" on the panel you want to hear about.
+      </small>
 
       <h4 class="notif-section-title">Popup settings</h4>
       <p class="description-text">Duration, opacity and volume apply to XSOverlay. OVR Toolkit controls its own popup appearance.</p>
@@ -416,6 +470,25 @@ const {
       <div v-if="memoryStats" class="stats-box">
         <h4>Memory Stats</h4>
         <pre>{{ JSON.stringify(memoryStats, null, 2) }}</pre>
+      </div>
+
+      <div class="form-group diagnostics-forced-osc">
+        <label class="toggle-inline" for="forced-osc-mode">
+          <input
+            id="forced-osc-mode"
+            type="checkbox"
+            :checked="forcedOscMode"
+            @change="setForcedOscMode(($event.target as HTMLInputElement).checked)"
+          />
+          <span>Forced OSC Mode — use direct VRChat ports (disable OSCQuery)</span>
+        </label>
+        <small class="diagnostics-hint">
+          Sends to VRChat on port 9000 and receives on the Legacy Incoming OSC Port
+          configured on the OSC page. OSCQuery discovery and advertisement are turned
+          off. This can conflict with other OSC apps that already hold the receive
+          port; ARC will refuse to enable if the port is taken.
+        </small>
+        <p v-if="forcedOscModeError" class="diagnostics-error">{{ forcedOscModeError }}</p>
       </div>
     </div>
   </div>

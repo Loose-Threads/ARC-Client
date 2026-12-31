@@ -49,11 +49,6 @@ const router = createRouter({
       component: () => import('./pages/VRChatAPIPage.vue')
     },
     {
-      path: '/feedback',
-      name: 'feedback',
-      component: () => import('./pages/FeedbackPage.vue')
-    },
-    {
       path: '/chatbox',
       name: 'chatbox',
       component: () => import('./pages/ChatboxPage.vue')

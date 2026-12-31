@@ -274,3 +274,41 @@ test('UDP bind failure rejects startup and releases HTTP instead of advertising 
         occupied.close()
     }
 })
+
+// --- Local-only forwarding guard -------------------------------------------
+// Regression: "Leash_* is the primary abuser" of the parameter rate monitor.
+//
+// OSC Leash reads physbone parameters locally. The client must never forward
+// them to the server, or the rate monitor counts them and eventually
+// suppresses them. The guard used to enumerate only the configured leash
+// names, so any leash the avatar carried under a different name leaked
+// through and was counted.
+
+test('a Leash_* wildcard keeps every physbone parameter local', () => {
+    const service = new OSCQueryService()
+    service.addLocalOnlyAddress('/avatar/parameters/Leash_*')
+    // Names the client does not know about — these are what leaked.
+    assert.equal(service.isLocalOnly('/avatar/parameters/Leash_Stretch'), true)
+    assert.equal(service.isLocalOnly('/avatar/parameters/Leash_IsGrabbed'), true)
+    assert.equal(service.isLocalOnly('/avatar/parameters/Leash_Angle'), true)
+    assert.equal(service.isLocalOnly('/avatar/parameters/Leash_Z+'), true)
+    assert.equal(service.isLocalOnly('/avatar/parameters/Leash_SomeCustomName'), true)
+    // A non-leash parameter is still forwardable.
+    assert.equal(service.isLocalOnly('/avatar/parameters/OGB_Test'), false)
+})
+
+test('local-only matching is case-insensitive', () => {
+    // The server's whitelist matcher is case-insensitive; the client must
+    // agree, or an address the server protects is still forwarded here.
+    const service = new OSCQueryService()
+    service.addLocalOnlyAddress('/avatar/parameters/Leash_*')
+    assert.equal(service.isLocalOnly('/avatar/parameters/leash_stretch'), true)
+    assert.equal(service.isLocalOnly('/avatar/parameters/LEASH_STRETCH'), true)
+})
+
+test('an exact local-only address still matches', () => {
+    const service = new OSCQueryService()
+    service.addLocalOnlyAddress('/avatar/parameters/Custom_Thing')
+    assert.equal(service.isLocalOnly('/avatar/parameters/Custom_Thing'), true)
+    assert.equal(service.isLocalOnly('/avatar/parameters/Custom_Other'), false)
+})

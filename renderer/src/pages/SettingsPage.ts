@@ -14,6 +14,7 @@ import {
 } from '../composables/useSettings'
 import { useUpdater, type UpdateChannel } from '../composables/useUpdater'
 import { useNotifications } from '../composables/useNotifications'
+import { useOscStatus } from '../composables/useOscStatus'
 import { useElectronAPI } from '../composables/useElectronAPI'
 
 const PRESET_OPTIONS: Array<{ value: ThemePreset; label: string; description: string }> = [
@@ -58,11 +59,15 @@ export function createSettingsPageState() {
     hasUpdate: updaterHasUpdate,
     canCheck: updaterCanCheck,
     progressLabel: updaterProgressLabel,
+    releaseHistory,
+    releaseHistoryLoading,
+    releaseHistoryError,
     checkForUpdates,
     downloadUpdate,
     installUpdate,
     setChannel: setUpdateChannel,
-    openReleaseNotes
+    openReleaseNotes,
+    loadReleaseHistory
   } = useUpdater()
   const {
     status: notificationsStatus,
@@ -74,6 +79,11 @@ export function createSettingsPageState() {
     updateConfig: updateNotificationsConfig,
     sendTest: sendNotificationTest
   } = useNotifications()
+  // Forced OSC Mode lives here rather than on the OSC page: it is a diagnostic
+  // escape hatch for when OSCQuery discovery misbehaves, not part of normal
+  // configuration. The composable is shared, so mounting it here does not
+  // duplicate any IPC listeners.
+  const { forcedOscMode, forcedOscModeError, setForcedOscMode } = useOscStatus()
   const notificationLogOpen = ref(false)
   const dataDir = ref('')
   const dataDirBusy = ref(false)
@@ -115,6 +125,21 @@ export function createSettingsPageState() {
   }
   async function handleUpdateChannelChange(e: Event) {
     await setUpdateChannel((e.target as HTMLSelectElement).value as UpdateChannel)
+  }
+
+  /* ── Patch notes ──────────────────────────────────────────────
+     Collapsed by default and loaded lazily: the history is a GitHub API
+     call, so a user who never opens it should not pay for it on every
+     visit to Settings. */
+  const patchNotesOpen = ref(false)
+  async function togglePatchNotes() {
+    patchNotesOpen.value = !patchNotesOpen.value
+    if (patchNotesOpen.value) await loadReleaseHistory()
+  }
+  function formatReleaseDate(iso: string): string {
+    const when = new Date(iso)
+    if (Number.isNaN(when.getTime())) return ''
+    return when.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
   }
   watch(serverUrl, (value) => {
     customUrl.value = value
@@ -240,16 +265,27 @@ export function createSettingsPageState() {
     handleUpdateApplicationSettings,
     loadDebugStats,
     loadMemoryStats,
+    /* Diagnostics — Forced OSC Mode */
+    forcedOscMode,
+    forcedOscModeError,
+    setForcedOscMode,
     /* Updater */
     updaterStatus,
     updaterBusy,
     updaterHasUpdate,
     updaterCanCheck,
     updaterProgressLabel,
+    releaseHistory,
+    releaseHistoryLoading,
+    releaseHistoryError,
     checkForUpdates,
     downloadUpdate,
     installUpdate,
     openReleaseNotes,
+    loadReleaseHistory,
+    patchNotesOpen,
+    togglePatchNotes,
+    formatReleaseDate,
     handleUpdateChannelChange,
     /* Data directory */
     dataDir,

@@ -506,13 +506,15 @@ class OSCQueryService extends EventEmitter {
         this._wildcardMatchers = wildcards
         // Local-only patterns use the same glob syntax, compiled into their
         // own cache so a leash name containing `*` matches correctly.
+        // Case-insensitive, matching the server's whitelist matcher, so an
+        // address that the server treats as protected is also kept local here.
         const localExact = new Set<string>()
         const localWildcards: RegExp[] = []
         for (const pattern of this.localOnlyPatterns) {
             if (pattern.includes('*')) {
                 const regexPattern = pattern.replace(/\//g, '\\/').replace(/\*/g, '.*')
                 try {
-                    localWildcards.push(new RegExp(`^${regexPattern}$`))
+                    localWildcards.push(new RegExp(`^${regexPattern}$`, 'i'))
                 } catch (error) {
                     const err = error as Error
                     console.warn(`[OSCQuery] Ignoring invalid local-only pattern "${pattern}": ${err.message}`)

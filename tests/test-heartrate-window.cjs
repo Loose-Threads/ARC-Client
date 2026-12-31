@@ -129,6 +129,11 @@ async function settle() {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+/** Wait past the 150ms fetch debounce that setCustomRange uses. */
+async function settleDebounced() {
+  await new Promise((resolve) => setTimeout(resolve, 220));
+}
+
 /** The last window handed to the history query. */
 function lastQuery() {
   return queries[queries.length - 1];
@@ -260,5 +265,63 @@ describe('heart-rate chart window', () => {
     chart.onPanOffset(-HOUR);
     await settle();
     assert.equal(lastQuery().toMs, before);
+  });
+
+  test('zooming in while live enters a custom window', async () => {
+    chart.setRange('5m');
+    await settle();
+    const before = lastQuery();
+    chart.onZoom(0.5, before.toMs);
+    await settleDebounced();
+    assert.equal(chart.isLive.value, false, 'zooming in must pause the live window');
+    const q = lastQuery();
+    assert.ok(q.toMs - q.fromMs < 5 * MIN, 'the window must shrink');
+  });
+
+  test('zooming out back to the live window snaps to live', async () => {
+    chart.setRange('5m');
+    await settle();
+    const before = lastQuery();
+    chart.onZoom(0.5, before.toMs);
+    await settleDebounced();
+    assert.equal(chart.isLive.value, false);
+    chart.onZoom(4, before.toMs);
+    await settle();
+    assert.equal(chart.isLive.value, true, 'zooming out fully must snap back to live');
+    assert.equal(lastQuery().toMs - lastQuery().fromMs, 5 * MIN);
+  });
+
+  test('zooming out while live is a no-op', async () => {
+    chart.setRange('5m');
+    await settle();
+    const before = lastQuery();
+    chart.onZoom(1.2, before.toMs);
+    await settle();
+    assert.equal(chart.isLive.value, true);
+    assert.equal(lastQuery().toMs - lastQuery().fromMs, 5 * MIN);
+  });
+
+  test('zooming in then out partially stays custom', async () => {
+    chart.setRange('5m');
+    await settle();
+    const before = lastQuery();
+    chart.onZoom(0.5, before.toMs);
+    await settleDebounced();
+    chart.onZoom(1.2, before.toMs);
+    await settleDebounced();
+    assert.equal(chart.isLive.value, false);
+    assert.ok(lastQuery().toMs - lastQuery().fromMs < 5 * MIN);
+  });
+
+  test('zooming out from an explicit custom range does not snap to live', async () => {
+    chart.activateCustomRange();
+    chart.customFromInput.value = chart.toDatetimeLocal(clock - 2 * HOUR);
+    chart.customToInput.value = chart.toDatetimeLocal(clock - HOUR);
+    chart.applyCustomRange();
+    await settleDebounced();
+    chart.onZoom(1.2, clock - HOUR);
+    await settleDebounced();
+    assert.equal(chart.isLive.value, false, 'an explicit custom range has no live window to snap to');
+    assert.ok(lastQuery().toMs - lastQuery().fromMs > HOUR);
   });
 });

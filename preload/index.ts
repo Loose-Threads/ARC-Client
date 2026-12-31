@@ -108,6 +108,16 @@ const api = {
   requestUnsuppress: (address: string) => ipcRenderer.invoke('request-unsuppress', address),
   clearAllSuppressions: () => ipcRenderer.invoke('clear-all-suppressions'),
   setPanelState: (kind: string, value: boolean) => ipcRenderer.invoke('panel-state-set', kind, value),
+  // Panel visitor moderation (owner-scoped)
+  getVisitorRoster: () => ipcRenderer.invoke('visitor-roster-get'),
+  disconnectVisitor: (callsign: string) => ipcRenderer.invoke('visitor-disconnect', callsign),
+  banVisitor: (callsign: string, options?: any) => ipcRenderer.invoke('visitor-ban', callsign, options),
+  getVisitorBans: () => ipcRenderer.invoke('visitor-bans-get'),
+  unbanVisitor: (banId: number) => ipcRenderer.invoke('visitor-unban', banId),
+  submitVisitorFeedback: (callsign: string, verdict: 'good' | 'abusive', note?: string) => ipcRenderer.invoke('visitor-feedback', callsign, verdict, note),
+  getVisitorFeedback: () => ipcRenderer.invoke('visitor-feedback-get'),
+  getVisitorNotify: () => ipcRenderer.invoke('visitor-notify-get'),
+  setVisitorNotify: (callsign: string, enabled: boolean) => ipcRenderer.invoke('visitor-notify-set', callsign, enabled),
   // OSC Query status and control
   getOscQueryStatus: () => ipcRenderer.invoke('get-oscquery-status'),
   oscQueryForceReconnect: () => ipcRenderer.invoke('oscquery-force-reconnect'),
@@ -173,6 +183,8 @@ const api = {
   vrchatApiLogout: () => ipcRenderer.invoke('vrchatapi-logout'),
   vrchatApiRestoreSession: () => ipcRenderer.invoke('vrchatapi-restore-session'),
   vrchatApiGetStats: () => ipcRenderer.invoke('vrchatapi-get-stats'),
+  vrchatApiSearchUsers: (query: string, limit?: number) => ipcRenderer.invoke('vrchatapi-search-users', query, limit),
+  vrchatApiGetFriends: () => ipcRenderer.invoke('vrchatapi-get-friends'),
   // AutoStatus API
   autoStatusGetConfig: () => ipcRenderer.invoke('autostatus-get-config'),
   autoStatusGetStatus: () => ipcRenderer.invoke('autostatus-get-status'),
@@ -183,6 +195,15 @@ const api = {
   autoStatusUpdateSchedule: (entryId: string, updates: any) => ipcRenderer.invoke('autostatus-update-schedule', entryId, updates),
   autoStatusDeleteSchedule: (entryId: string) => ipcRenderer.invoke('autostatus-delete-schedule', entryId),
   autoStatusUpdateSettings: (settings: any) => ipcRenderer.invoke('autostatus-update-settings', settings),
+  autoStatusGetAutostart: () => ipcRenderer.invoke('autostatus-get-autostart'),
+  autoStatusSetAutostart: (enabled: boolean) => ipcRenderer.invoke('autostatus-set-autostart', enabled),
+  // Auto-Inviter API
+  autoInviterGetStatus: () => ipcRenderer.invoke('autoinviter-get-status'),
+  autoInviterGetLocation: () => ipcRenderer.invoke('autoinviter-get-location'),
+  autoInviterUpdateConfig: (patch: any) => ipcRenderer.invoke('autoinviter-update-config', patch),
+  autoInviterClearLog: () => ipcRenderer.invoke('autoinviter-clear-log'),
+  autoInviterGetAutostart: () => ipcRenderer.invoke('autoinviter-get-autostart'),
+  autoInviterSetAutostart: (enabled: boolean) => ipcRenderer.invoke('autoinviter-set-autostart', enabled),
   // Calendar API
   calendarFetch: () => ipcRenderer.invoke('calendar-fetch'),
   calendarGetStatus: () => ipcRenderer.invoke('calendar-get-status'),
@@ -226,9 +247,6 @@ const api = {
   checkVRChatLink: () => ipcRenderer.invoke('check-vrchat-link'),
   // Feedback API
   sendFeedback: (feedbackData: any) => ipcRenderer.invoke('send-feedback', feedbackData),
-  getFeedbackList: () => ipcRenderer.invoke('get-feedback-list'),
-  voteFeedback: (feedbackId: string) => ipcRenderer.invoke('vote-feedback', feedbackId),
-  getUserFeedbackStats: () => ipcRenderer.invoke('get-user-feedback-stats'),
   getClientVersion: () => ipcRenderer.invoke('get-client-version'),
   // Debug/Diagnostics API
   getDebugStats: () => ipcRenderer.invoke('get-debug-stats'),
@@ -266,6 +284,7 @@ const api = {
   onWebSocketParameterUpdate: (callback: (data: any) => void) => on('websocket-parameter-update', callback),
   onWebSocketServerMessage: (callback: (data: any) => void) => on('websocket-server-message', callback),
   onWebSocketPanelConnectionsUpdate: (callback: (data: any) => void) => on('websocket-panel-connections-update', callback),
+  onVisitorRosterUpdate: (callback: (data: any) => void) => on('websocket-visitor-roster-update', callback),
   onAppSettings: (callback: (data: any) => void) => on('app-settings', callback),
   onOSCLeashMovement: (callback: (data: any) => void) => on('oscleash-movement-data', callback),
   onOSCLeashStatusUpdate: (callback: (data: any) => void) => on('oscleash-status-update', callback),
@@ -275,9 +294,9 @@ const api = {
   onWhisperLevel: (callback: (level: number) => void) => on('whisper-level', callback),
   onOgbStatusUpdate: (callback: (data: any) => void) => on('ogb-status-update', callback),
   onAutoStatusUpdate: (callback: (data: any) => void) => on('autostatus-update', callback),
+  onAutoInviterUpdate: (callback: (data: any) => void) => on('autoinviter-update', callback),
   onNotificationsStatus: (callback: (data: any) => void) => on('notifications-status', callback),
   onNotificationsNotification: (callback: (data: any) => void) => on('notifications-notification', callback),
-  onFeedbackUpdate: (callback: (data: any) => void) => on('feedback-update', callback),
   onVRChatPipelineEvent: (callback: (data: any) => void) => on('vrchatapi-pipeline-event', callback),
   onSplashProgress: (callback: (data: any) => void) => on('splash-progress', callback),
   onNoticeBanner: (callback: (data: any) => void) => on('notice-banner', callback),
@@ -296,6 +315,7 @@ const api = {
   updaterInstall: () => ipcRenderer.invoke('updater-install'),
   updaterSetChannel: (channel: 'stable' | 'beta') => ipcRenderer.invoke('updater-set-channel', channel),
   updaterOpenReleaseNotes: (url: string) => ipcRenderer.invoke('updater-open-release-notes', url),
+  updaterReleaseHistory: (limit?: number) => ipcRenderer.invoke('updater-release-history', limit),
   onUpdaterStatus: (callback: (data: any) => void) => on('updater-status', callback),
   onUpdateAvailable: (callback: (data: any) => void) => on('update-available', callback),
   // Data directory

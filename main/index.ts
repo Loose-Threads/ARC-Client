@@ -19,6 +19,8 @@ import OSCLeashAddon from './containers/oscleash/oscleash'
 import VRChatAPIContainer from './containers/vrchat-api/vrchat-api'
 import OscGoesBrrrAddon from './containers/oscgoesbrrr/oscgoesbrrr'
 import AutoStatusContainer from './containers/autostatus/autostatus'
+import AutoInviterContainer from './containers/auto-inviter/auto-inviter'
+import vrchatLocation from './services/vrchatLocation'
 import NotificationService from './containers/notifications/notificationService'
 import Calendar from './containers/calendar/calendar'
 import OpenShock from './containers/openshock/openshock'
@@ -41,6 +43,7 @@ let oscLeashAddon: any
 let vrchatApiContainer: any
 let oscGoesBrrrAddon: any
 let autoStatusContainer: any
+let autoInviterContainer: any
 let notificationService: NotificationService | null = null
 let calendarContainer: any
 let openShockContainer: any
@@ -422,9 +425,9 @@ function initWebSocket() {
       sendToRenderer('websocket-panel-connections-update', data)
       notificationService?.handlePanelConnectionsUpdate(data)
     })
-    wsManager.on('feedback-update', (data: any) => {
-      sendToRenderer('feedback-update', data)
-      debug.info(`Feedback update received: ${data.action} for feedback ${data.feedbackId || 'unknown'}`)
+    wsManager.on('visitor-roster-update', (data: any) => {
+      sendToRenderer('websocket-visitor-roster-update', data)
+      notificationService?.handleVisitorRosterUpdate(data?.visitors)
     })
     // Handle server-managed parameter blocklist
     wsManager.on('parameter-blocklist', (data: any) => {
@@ -523,11 +526,22 @@ function handleDirectOscMessage(oscMsg: any, packetInfo?: { address?: string }):
     ? firstArg.type
     : 'f'
   const oscData = { address: oscMsg.address, value, type, timestamp: Date.now() }
+  // Local-only addresses (OSC Leash and friends) are received by the client
+  // but never forwarded. The OSCQuery path already honours this; Forced OSC
+  // Mode did not, so a leash address that only ever appears in Forced Mode
+  // was still streamed to the server and counted against the user's rate.
+  const isLocalOnly = oscQueryService ? oscQueryService.isLocalOnly(oscData.address) : false
   if (autoStatusContainer) {
     if (oscData.address === '/avatar/change') {
       autoStatusContainer.recordAvatarChange()
     }
     autoStatusContainer.handleOscMessage(oscData)
+  }
+  if (autoInviterContainer) {
+    if (oscData.address === '/avatar/change') {
+      autoInviterContainer.recordAvatarChange()
+    }
+    autoInviterContainer.handleOscMessage(oscData)
   }
   if (oscData.address === '/avatar/change') {
     const localAvatarId = typeof oscData.value === 'string' && oscData.value.length > 0
@@ -535,14 +549,19 @@ function handleDirectOscMessage(oscMsg: any, packetInfo?: { address?: string }):
       : null
     sendToRenderer('vrchat-avatar-change', { id: localAvatarId })
   }
-  sendToRenderer('osc-received', {
-    address: oscData.address,
-    value: oscData.value,
-    type: oscData.type,
-    connectionId: null
-  })
+  if (!isLocalOnly) {
+    sendToRenderer('osc-received', {
+      address: oscData.address,
+      value: oscData.value,
+      type: oscData.type,
+      connectionId: null
+    })
+  }
   const wsForwardingEnabled = serverConfig.appSettings?.enableWebSocketForwarding || false
   if (!wsForwardingEnabled || !wsManager || !wsManager.isConnected) {
+    return
+  }
+  if (isLocalOnly) {
     return
   }
   try {
@@ -771,6 +790,12 @@ async function initOscQueryService() {
             autoStatusContainer.recordAvatarChange()
           }
           autoStatusContainer.handleOscMessage(oscData)
+        }
+        if (autoInviterContainer) {
+          if (oscData.address === '/avatar/change') {
+            autoInviterContainer.recordAvatarChange()
+          }
+          autoInviterContainer.handleOscMessage(oscData)
         }
         if (oscData.address === '/avatar/change') {
           const localAvatarId = typeof oscData.value === 'string' && oscData.value.length > 0
@@ -1276,7 +1301,7 @@ ipcMain.handle('send-feedback', async (_event, feedbackData: any) => {
     if (!wsManager || !wsManager.isConnected) {
       throw new Error('Not connected to ARC WebSocket server')
     }
-    debug.info(`Submitting feedback: ${feedbackData.type} - ${feedbackData.title}`)
+    debug.info(`Submitting feedback: ${feedbackData.category || 'uncategorised'}`)
     const response = await wsManager.sendMessage('submit-feedback', feedbackData)
     debug.info(`Feedback submitted successfully`)
     return response
@@ -1311,44 +1336,6 @@ ipcMain.handle('crash-report:submit', async () => {
     throw error
   }
 })
-ipcMain.handle('get-feedback-list', async () => {
-  try {
-    if (!wsManager || !wsManager.isConnected) {
-      throw new Error('Not connected to ARC WebSocket server')
-    }
-    const response = await wsManager.sendMessage('get-feedback-list', {})
-    return response.feedbackList || []
-  } catch (error: any) {
-    debug.error(`Failed to get feedback list: ${error.message}`)
-    throw error
-  }
-})
-ipcMain.handle('vote-feedback', async (_event, feedbackId: string) => {
-  try {
-    if (!wsManager || !wsManager.isConnected) {
-      throw new Error('Not connected to ARC WebSocket server')
-    }
-    debug.info(`Voting on feedback: ${feedbackId}`)
-    const response = await wsManager.sendMessage('vote-feedback', { feedbackId })
-    debug.info(`Vote submitted successfully`)
-    return response
-  } catch (error: any) {
-    debug.error(`Failed to vote on feedback: ${error.message}`)
-    throw error
-  }
-})
-ipcMain.handle('get-user-feedback-stats', async () => {
-  try {
-    if (!wsManager || !wsManager.isConnected) {
-      throw new Error('Not connected to ARC WebSocket server')
-    }
-    const response = await wsManager.sendMessage('get-user-feedback-stats', {})
-    return response.stats || { total: 0, feature: 0, bug: 0, improvement: 0, other: 0 }
-  } catch (error: any) {
-    debug.error(`Failed to get user feedback stats: ${error.message}`)
-    throw error
-  }
-})
 ipcMain.handle('get-client-version', () => {
   return app.getVersion()
 })
@@ -1375,6 +1362,9 @@ ipcMain.handle('updater-open-release-notes', async (_event, url: string) => {
   if (typeof url !== 'string' || !/^https:\/\//i.test(url)) return false
   await shell.openExternal(url)
   return true
+})
+ipcMain.handle('updater-release-history', async (_event, limit?: number) => {
+  return updaterService.fetchReleaseHistory(limit)
 })
 // ────────── Data directory ──────────
 ipcMain.handle('data-dir-get', () => {
@@ -1677,6 +1667,73 @@ ipcMain.handle('panel-state-set', async (_event, kind: string, value: boolean) =
   if (!wsManager) return { success: false, error: 'Not connected to server' }
   try {
     return await wsManager.setPanelState(kind, value)
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('visitor-roster-get', async () => {
+  if (!wsManager) return { success: false, visitors: [], error: 'Not connected to server' }
+  try {
+    return await wsManager.getVisitorRoster()
+  } catch (error: any) {
+    return { success: false, visitors: [], error: error.message }
+  }
+})
+ipcMain.handle('visitor-disconnect', async (_event, callsign: string) => {
+  if (!wsManager) return { success: false, error: 'Not connected to server' }
+  try {
+    return await wsManager.disconnectVisitor(callsign)
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('visitor-ban', async (_event, callsign: string, options: any) => {
+  if (!wsManager) return { success: false, error: 'Not connected to server' }
+  try {
+    return await wsManager.banVisitor(callsign, options ?? {})
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('visitor-bans-get', async () => {
+  if (!wsManager) return { success: false, bans: [], error: 'Not connected to server' }
+  try {
+    return await wsManager.getVisitorBans()
+  } catch (error: any) {
+    return { success: false, bans: [], error: error.message }
+  }
+})
+ipcMain.handle('visitor-unban', async (_event, banId: number) => {
+  if (!wsManager) return { success: false, error: 'Not connected to server' }
+  try {
+    return await wsManager.unbanVisitor(banId)
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('visitor-feedback', async (_event, callsign: string, verdict: 'good' | 'abusive', note?: string) => {
+  if (!wsManager) return { success: false, error: 'Not connected to server' }
+  try {
+    return await wsManager.submitVisitorFeedback(callsign, verdict, note)
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('visitor-feedback-get', async () => {
+  if (!wsManager) return { success: false, feedback: [], error: 'Not connected to server' }
+  try {
+    return await wsManager.getVisitorFeedback()
+  } catch (error: any) {
+    return { success: false, feedback: [], error: error.message }
+  }
+})
+ipcMain.handle('visitor-notify-get', () => {
+  return { success: true, notify: configManager.getPanelVisitorNotify() }
+})
+ipcMain.handle('visitor-notify-set', (_event, callsign: string, enabled: boolean) => {
+  try {
+    const ok = configManager.setPanelVisitorNotify(callsign, enabled === true)
+    return { success: ok, callsign, enabled: enabled === true }
   } catch (error: any) {
     return { success: false, error: error.message }
   }
@@ -2323,6 +2380,28 @@ ipcMain.handle('vrchatapi-get-stats', async () => {
     return { success: false, error: error.message }
   }
 })
+ipcMain.handle('vrchatapi-search-users', async (_event, query: string, limit?: number) => {
+  try {
+    if (!vrchatApiContainer) {
+      return { success: false, error: 'VRChat API container not initialized' }
+    }
+    return await vrchatApiContainer.searchUsers(query, limit)
+  } catch (error: any) {
+    debug.error(`VRChat API user search error: ${error.message}`)
+    return { success: false, error: error.message }
+  }
+})
+ipcMain.handle('vrchatapi-get-friends', async () => {
+  try {
+    if (!vrchatApiContainer) {
+      return { success: false, error: 'VRChat API container not initialized' }
+    }
+    return await vrchatApiContainer.getFriends()
+  } catch (error: any) {
+    debug.error(`VRChat API friends load error: ${error.message}`)
+    return { success: false, error: error.message }
+  }
+})
 // --- AutoStatus IPC Handlers ---
 ipcMain.handle('autostatus-get-config', () => {
   if (!autoStatusContainer) return { presets: [], schedule: [], settings: {} }
@@ -2363,6 +2442,66 @@ ipcMain.handle('autostatus-delete-schedule', async (_event, entryId: string) => 
 ipcMain.handle('autostatus-update-settings', async (_event, settings: any) => {
   if (!autoStatusContainer) return { success: false, error: 'Not initialized' }
   return autoStatusContainer.updateSettings(settings)
+})
+ipcMain.handle('autostatus-get-autostart', () => {
+  try {
+    const appSettings = configManager.getAppSettings()
+    return { enabled: appSettings.autoStatusAutostart || false }
+  } catch (error: any) {
+    debug.error(`Failed to get Auto-Status autostart setting: ${error.message}`)
+    return { enabled: false }
+  }
+})
+ipcMain.handle('autostatus-set-autostart', (_event, enabled: boolean) => {
+  try {
+    const result = configManager.updateAppSettings({ autoStatusAutostart: enabled })
+    if (result) {
+      debug.info(`Auto-Status autostart ${enabled ? 'enabled' : 'disabled'}`)
+      return { success: true, enabled }
+    }
+    throw new Error('Failed to save autostart setting')
+  } catch (error: any) {
+    debug.error(`Failed to set Auto-Status autostart: ${error.message}`)
+    return { success: false, error: error.message }
+  }
+})
+// Auto-Inviter IPC handlers
+ipcMain.handle('autoinviter-get-status', async () => {
+  if (!autoInviterContainer) return { initialized: false, config: {}, log: [] }
+  return autoInviterContainer.getStatus()
+})
+ipcMain.handle('autoinviter-get-location', async () => {
+  return vrchatLocation.get()
+})
+ipcMain.handle('autoinviter-update-config', async (_event, patch: any) => {
+  if (!autoInviterContainer) return { success: false, error: 'Not initialized' }
+  return autoInviterContainer.updateConfig(patch)
+})
+ipcMain.handle('autoinviter-clear-log', async () => {
+  if (!autoInviterContainer) return { success: false, error: 'Not initialized' }
+  return autoInviterContainer.clearLog()
+})
+ipcMain.handle('autoinviter-get-autostart', () => {
+  try {
+    const appSettings = configManager.getAppSettings()
+    return { enabled: appSettings.autoInviterAutostart || false }
+  } catch (error: any) {
+    debug.error(`Failed to get Auto-Inviter autostart setting: ${error.message}`)
+    return { enabled: false }
+  }
+})
+ipcMain.handle('autoinviter-set-autostart', (_event, enabled: boolean) => {
+  try {
+    const result = configManager.updateAppSettings({ autoInviterAutostart: enabled })
+    if (result) {
+      debug.info(`Auto-Inviter autostart ${enabled ? 'enabled' : 'disabled'}`)
+      return { success: true, enabled }
+    }
+    throw new Error('Failed to save autostart setting')
+  } catch (error: any) {
+    debug.error(`Failed to set Auto-Inviter autostart: ${error.message}`)
+    return { success: false, error: error.message }
+  }
 })
 // Calendar IPC handlers
 ipcMain.handle('calendar-fetch', async () => {
@@ -2672,6 +2811,7 @@ app.whenReady().then(async () => {
   vrchatApiContainer = new VRChatAPIContainer()
   oscGoesBrrrAddon = new OscGoesBrrrAddon()
   autoStatusContainer = new AutoStatusContainer()
+  autoInviterContainer = new AutoInviterContainer()
   // Expose the auto-status container as a global handle so the
   // location tracker (lazy-loaded inside the autostatus module) can
   // reach it without a circular import. Used by the clientInfo
@@ -2783,6 +2923,25 @@ app.whenReady().then(async () => {
     }
   })
   autoStatusContainer.start(vrchatApiContainer)
+  // Set up Auto-Inviter callbacks and start
+  autoInviterContainer.setUpdateCallback((status: any) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('autoinviter-update', status)
+    }
+  })
+  autoInviterContainer.attach(vrchatApiContainer)
+  // Auto-start: the persisted toggle switches the automation on at launch,
+  // mirroring the other modules' autostart settings.
+  if (configManager.getAppSettings().autoInviterAutostart && !autoInviterContainer.getConfig().enabled) {
+    debug.info('Starting Auto-Inviter based on autostart setting...')
+    autoInviterContainer.updateConfig({ enabled: true })
+  }
+  vrchatLocation.setChangeCallback(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('autoinviter-update', autoInviterContainer.getStatus())
+    }
+  })
+  vrchatLocation.start()
   // Set up notification status and log callbacks
   notificationService.setStatusChangeCallback((status) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -2800,6 +2959,15 @@ app.whenReady().then(async () => {
       autoStatusContainer.handleExternalStatusChange(
         data.user.status || null,
         data.user.statusDescription || null
+      )
+    }
+    if (event === 'notification' && data) {
+      void autoInviterContainer?.handleNotification(data)
+    }
+    if (event === 'user-location' && data) {
+      vrchatLocation.applyPipelineLocation(
+        data.travelingToLocation || data.location || null,
+        data.worldName ?? null
       )
     }
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -3174,6 +3342,16 @@ function cleanup(source = 'unknown') {
   } catch (error: any) {
     debug.error(`Error stopping ARCLink container: ${error.message}`)
     arcLinkContainer = null
+  }
+  try {
+    vrchatLocation.stop()
+    if (autoInviterContainer) {
+      autoInviterContainer.close()
+      autoInviterContainer = null
+    }
+  } catch (error: any) {
+    debug.error(`Error stopping Auto-Inviter container: ${error.message}`)
+    autoInviterContainer = null
   }
   // Remove the globalThis hook for the auto-status container.
   // The container itself is already nulled above; this removes the

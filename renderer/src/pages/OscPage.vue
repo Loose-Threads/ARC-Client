@@ -8,15 +8,12 @@ const {
   targetPort,
   targetAddress,
   oscQueryBindAddress,
-  forcedOscMode,
-  forcedOscModeError,
   discoveredVrchat,
   selectedVrchatIp,
   additionalConnections,
   unsubscriptions,
   blockedParams,
   updateOscPorts,
-  setForcedOscMode,
   refreshDiscoveredVrchat,
   selectVrchat,
   addConnection,
@@ -107,26 +104,6 @@ const {
         <div class="form-group">
           <label for="oscquery-bind-address-settings">Bind Address <small class="osc-settings-hint">(0.0.0.0 = all interfaces, local OSC delivery; for remote VRChat, enter this PC's LAN IP)</small></label>
           <input id="oscquery-bind-address-settings" v-model="oscQueryBindAddress" type="text" />
-        </div>
-      </div>
-      <div class="osc-settings-group">
-        <h4 class="osc-settings-heading">Forced OSC Mode</h4>
-        <div class="form-group">
-          <label for="forced-osc-mode">
-            <input
-              id="forced-osc-mode"
-              type="checkbox"
-              :checked="forcedOscMode"
-              @change="setForcedOscMode(($event.target as HTMLInputElement).checked)"
-            />
-            Use direct VRChat ports (disable OSCQuery)
-          </label>
-          <small class="osc-settings-hint">
-            Sends to VRChat on port 9000 and receives on the Legacy Incoming OSC Port above.
-            OSCQuery discovery and advertisement are turned off. This can conflict with other
-            OSC apps that already hold the receive port; ARC will refuse to enable if the port is taken.
-          </small>
-          <p v-if="forcedOscModeError" class="osc-forced-error">{{ forcedOscModeError }}</p>
         </div>
       </div>
       <div class="osc-settings-group">
@@ -413,16 +390,6 @@ const {
   color: #999;
   font-style: italic;
   padding: 40px;
-}
-
-.osc-forced-error {
-  margin-top: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  border: var(--hairline) solid var(--color-danger);
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-  font-size: var(--font-size-sm);
 }
 
 .oscquery-status-text {

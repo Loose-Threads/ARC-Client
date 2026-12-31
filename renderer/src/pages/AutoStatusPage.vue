@@ -27,8 +27,10 @@ const {
   editingScheduleName,
   telemetryEnabled,
   telemetryBusy,
+  autostart,
   isDarkTheme,
   toggleTelemetry,
+  toggleAutostart,
   onPresetFieldChange,
   toggleDay,
   handleAddSchedule,
@@ -64,14 +66,32 @@ const {
         <span v-if="status.avatarGuardActive" class="autostatus-badge autostatus-badge-warn">Avatar Guard</span>
         <span class="autostatus-badge" :class="status.vrchatApiAvailable ? 'autostatus-badge-ok' : 'autostatus-badge-err'">{{ status.vrchatApiAvailable ? 'API Ready' : 'API Offline' }}</span>
         <span class="autostatus-badge autostatus-badge-info">OSC: {{ status.lastOscValue ?? 0 }}</span>
+      </div>
+    </div>
+
+    <div class="card autoinviter-control-card">
+      <div class="autoinviter-control-row">
         <button
           type="button"
-          class="autostatus-badge autostatus-badge-toggle"
-          :class="telemetryEnabled ? 'autostatus-badge-ok' : 'autostatus-badge-warn'"
+          class="btn"
+          :class="telemetryEnabled ? 'btn-danger' : 'btn-primary'"
           :disabled="telemetryBusy"
-          :title="telemetryEnabled ? 'Click to stop sending join/leave events to ARC-OSC. Events keep collecting locally in arrival order; re-enabling sends the backlog.' : 'Click to start sending join/leave events to ARC-OSC. Any locally-queued backlog is sent first, in order.'"
           @click="toggleTelemetry"
-        >Telemetry: {{ telemetryEnabled ? 'ON' : 'OFF' }}</button>
+        >{{ telemetryEnabled ? 'Disable Auto-Status' : 'Enable Auto-Status' }}</button>
+        <div class="autostart-toggle-container">
+          <span class="autoinviter-control-label">Auto-start with client:</span>
+          <div
+            class="autostart-toggle-slider"
+            role="button"
+            tabindex="0"
+            @click="toggleAutostart"
+            @keyup.enter="toggleAutostart"
+            @keyup.space.prevent="toggleAutostart"
+          >
+            <div class="autostart-toggle-option disabled" :class="{ active: !autostart }">Disabled</div>
+            <div class="autostart-toggle-option enabled" :class="{ active: autostart }">Enabled</div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -290,11 +310,11 @@ const {
           <strong>OSC Parameters:</strong><br />
           <div class="autostatus-osc-params">
             <div class="autostatus-osc-param">
-              <code>/avatar/parameters/ARCOSC/vrc-status/statuspreset</code> <small>(Int, 0-8)</small><br />
+              <code>/avatar/parameters/ARCOSC/VRCStatus/statuspreset</code> <small>(Int, 0-8)</small><br />
               <small>Value 0 = no action. Values 1-8 trigger the corresponding preset.</small>
             </div>
             <div class="autostatus-osc-param">
-              <code>/avatar/parameters/ARCOSC/vrc-status</code> <small>(Int, 0-4)</small><br />
+              <code>/avatar/parameters/ARCOSC/VRCStatus</code> <small>(Int, 0-4)</small><br />
               <small>0 = off, 1 = 🔵 Join Me, 2 = 🟢 Online, 3 = 🟠 Ask Me, 4 = 🔴 Do Not Disturb</small>
             </div>
           </div>

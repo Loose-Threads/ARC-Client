@@ -1,6 +1,7 @@
 export type NotificationKind =
   | 'panel-connection'
   | 'panel-disconnection'
+  | 'panel-visitor'
   | 'avatar-change'
   | 'server-notice'
   | 'info'

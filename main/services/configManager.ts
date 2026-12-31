@@ -14,6 +14,8 @@ interface AppSettings {
   ogbAutostart: boolean
   oscAutostart: boolean
   notificationsAutostart: boolean
+  autoInviterAutostart: boolean
+  autoStatusAutostart: boolean
   theme: string
   lastUsername: string
   savedPassword: string
@@ -62,6 +64,19 @@ export interface WhisperCommandParam {
   mode?: 'normal' | 'gradual'
   // Ramp length for 'gradual'. Clamped to GRADUAL_MAX_MS when fired.
   durationMs?: number
+  // Offset into the command timeline (ms) before this parameter fires. Lets a
+  // command stagger a float ramp and a bool switch across one utterance.
+  startMs?: number
+  // When the command extracts a value from the transcript, this parameter
+  // takes the extracted value instead of its configured one.
+  useExtractedValue?: boolean
+}
+
+export interface WhisperSpokenValue {
+  // What the user says after the phrase, e.g. "big" or "five".
+  key: string
+  // The number to send when that key is heard.
+  value: number
 }
 
 export interface WhisperCommand {
@@ -72,6 +87,18 @@ export interface WhisperCommand {
   matchType: 'exact' | 'contains'
   enabled: boolean
   category?: string
+  // Capture a number (digits or spoken words) from the utterance and use it
+  // as the value for parameters flagged with useExtractedValue.
+  extractValue?: boolean
+  // Legacy per-command spoken keys. New configs store them globally on
+  // WhisperConfig.spokenValues; this stays readable so old configs migrate.
+  spokenValues?: WhisperSpokenValue[]
+  // When true the command is timeline-based: parameters fire at their own
+  // startMs within durationMs (the dope-sheet view). When false the command is
+  // normal and every parameter fires immediately.
+  timeline?: boolean
+  // Total timeline length (ms) for a timeline command.
+  durationMs?: number
   parameters: WhisperCommandParam[]
 }
 
@@ -82,6 +109,9 @@ export interface WhisperConfig {
   inputGain: number
   minUtteranceMs: number
   categories: string[]
+  // Global spoken keys shared by every command. The phrase comes first, then
+  // the key, so "set my scale big" maps "big" to whatever number is configured.
+  spokenValues?: WhisperSpokenValue[]
   commands: WhisperCommand[]
   [key: string]: unknown
 }
@@ -143,6 +173,28 @@ interface AutoStatusConfig {
   [key: string]: unknown
 }
 
+interface AutoInviterConfig {
+  enabled: boolean
+  onInviteRequest: 'off' | 'invite' | 'decline'
+  onInvite: 'off' | 'decline'
+  listMode: 'whitelist' | 'blacklist'
+  playerIds: string[]
+  onlyWhenJoinMe: boolean
+  requireConfirmedLocation: boolean
+  cooldownSeconds: number
+  /** Send a VRChat invite message when accepting a request. */
+  acceptMessageEnabled: boolean
+  acceptInviteRequestMessage: string
+  /** Send a VRChat response message when declining. */
+  declineMessageEnabled: boolean
+  declineInviteRequestMessage: string
+  declineInviteMessage: string
+  /** Only answer while the instance has fewer than this many players. */
+  onlyBelowPlayerCountEnabled: boolean
+  onlyBelowPlayerCount: number
+  [key: string]: unknown
+}
+
 export interface NotificationTargetConfig {
   enabled: boolean
   port: number
@@ -184,7 +236,16 @@ interface AppConfig {
   vrchatapi: VRChatAPIConfig
   oscgoesbrrr: OscGoesbrrrConfig
   autostatus: AutoStatusConfig
+  autoinviter: AutoInviterConfig
   notifications: NotificationsConfig
+  /**
+   * Per-callsign visitor notification opt-in.
+   *
+   * Keyed by callsign and defaulting to absent (off). Deliberately NOT part of
+   * `NotificationsConfig`: that object is the overlay transport settings, while
+   * this is per-connection consent, and it is written far more often.
+   */
+  panelVisitorNotify: Record<string, boolean>
   openshock: OpenShockConfig
   configVersion: number
   [key: string]: unknown
@@ -222,6 +283,8 @@ class ConfigManager {
         ogbAutostart: false,
         oscAutostart: false,
         notificationsAutostart: false,
+        autoInviterAutostart: false,
+        autoStatusAutostart: false,
         theme: 'light',
         lastUsername: '',
         savedPassword: '',
@@ -308,6 +371,24 @@ class ConfigManager {
           prioritySource: 'schedule'
         }
       },
+      // Auto-Inviter configuration
+      autoinviter: {
+        enabled: false,
+        onInviteRequest: 'invite',
+        onInvite: 'off',
+        listMode: 'whitelist',
+        playerIds: [],
+        onlyWhenJoinMe: false,
+        requireConfirmedLocation: true,
+        cooldownSeconds: 60,
+        acceptMessageEnabled: false,
+        acceptInviteRequestMessage: '',
+        declineMessageEnabled: false,
+        declineInviteRequestMessage: '',
+        declineInviteMessage: '',
+        onlyBelowPlayerCountEnabled: false,
+        onlyBelowPlayerCount: 2
+      },
       notifications: {
         sources: {
           panelConnections: true,
@@ -325,6 +406,9 @@ class ConfigManager {
           batteryReports: false
         }
       },
+      // Per-callsign visitor notification opt-in. Empty means "off for
+      // everyone", which is the default the owner should get.
+      panelVisitorNotify: {},
       // OpenShock configuration
       openshock: {},
       // Version for future migration support
@@ -448,6 +532,8 @@ class ConfigManager {
       ogbAutostart: this.config.appSettings?.ogbAutostart || false,
       oscAutostart: this.config.appSettings?.oscAutostart || false,
       notificationsAutostart: this.config.appSettings?.notificationsAutostart || false,
+      autoInviterAutostart: this.config.appSettings?.autoInviterAutostart || false,
+      autoStatusAutostart: this.config.appSettings?.autoStatusAutostart || false,
       theme: this.config.appSettings?.theme || 'light',
       lastUsername: this.config.appSettings?.lastUsername || '',
       savedPassword: this.config.appSettings?.savedPassword || '',
@@ -492,6 +578,12 @@ class ConfigManager {
     }
     if (settings.notificationsAutostart !== undefined) {
       this.config.appSettings.notificationsAutostart = settings.notificationsAutostart
+    }
+    if (settings.autoInviterAutostart !== undefined) {
+      this.config.appSettings.autoInviterAutostart = settings.autoInviterAutostart
+    }
+    if (settings.autoStatusAutostart !== undefined) {
+      this.config.appSettings.autoStatusAutostart = settings.autoStatusAutostart
     }
     if (settings.theme !== undefined) {
       this.config.appSettings.theme = settings.theme
@@ -725,6 +817,7 @@ class ConfigManager {
       inputGain: typeof stored.inputGain === 'number' ? stored.inputGain : 1,
       minUtteranceMs: typeof stored.minUtteranceMs === 'number' ? stored.minUtteranceMs : 350,
       categories: Array.isArray(stored.categories) ? stored.categories : [],
+      spokenValues: Array.isArray(stored.spokenValues) ? stored.spokenValues : [],
       commands: Array.isArray(stored.commands) ? stored.commands : []
     }
     return { ...this.config.whisper }
@@ -820,6 +913,25 @@ class ConfigManager {
     debug.info('AutoStatus config updated in configuration manager')
     return this.saveConfig()
   }
+
+  getAutoInviterConfig(): AutoInviterConfig {
+    if (!this.config.autoinviter) {
+      this.config.autoinviter = JSON.parse(
+        JSON.stringify(this.defaultConfig.autoinviter)
+      ) as AutoInviterConfig
+    }
+    return JSON.parse(JSON.stringify(this.config.autoinviter)) as AutoInviterConfig
+  }
+
+  updateAutoInviterConfig(patch: Partial<AutoInviterConfig>): boolean {
+    this.config.autoinviter = {
+      ...this.getAutoInviterConfig(),
+      ...patch
+    }
+    debug.info('Auto-Inviter config updated in configuration manager')
+    return this.saveConfig()
+  }
+
   getNotificationsConfig(): NotificationsConfig {
     const stored = (this.config.notifications || {}) as Partial<NotificationsConfig>
     const defaults = this.defaultConfig.notifications
@@ -841,6 +953,34 @@ class ConfigManager {
       xsOverlay: { ...current.xsOverlay, ...(patch.xsOverlay || {}) },
       ovrToolkit: { ...current.ovrToolkit, ...(patch.ovrToolkit || {}) }
     }
+    return this.saveConfig()
+  }
+  /**
+   * The per-panel visitor notification opt-in map.
+   *
+   * Keyed by PANEL id, not callsign. A callsign identifies one connection and
+   * disappears with it, so a per-callsign opt-in could never apply to the next
+   * visitor. Absent means off.
+   */
+  getPanelVisitorNotify(): Record<string, boolean> {
+    const stored = this.config.panelVisitorNotify
+    if (!stored || typeof stored !== 'object') return {}
+    const out: Record<string, boolean> = {}
+    for (const [panelId, value] of Object.entries(stored)) {
+      if (value === true) out[panelId] = true
+    }
+    return out
+  }
+  /** Set or clear the notification opt-in for one panel. */
+  setPanelVisitorNotify(panelId: string, enabled: boolean): boolean {
+    if (!panelId || typeof panelId !== 'string') return false
+    const current = this.getPanelVisitorNotify()
+    if (enabled) {
+      current[panelId] = true
+    } else {
+      delete current[panelId]
+    }
+    this.config.panelVisitorNotify = current
     return this.saveConfig()
   }
   getOgbConfig(): OscGoesbrrrConfig {

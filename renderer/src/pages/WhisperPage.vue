@@ -105,6 +105,9 @@
           >
             <span class="arrow">&#9656;</span>
           </button>
+          <label class="whisper-inline-check whisper-command-enabled">
+            <input type="checkbox" v-model="command.enabled" @change="fireInput(command.id)" /> Enabled
+          </label>
           <div class="whisper-command-head-fields">
             <input
               type="text"
@@ -118,12 +121,18 @@
               <span v-if="isDirty(command.id)" class="whisper-dirty-badge">{{ isSaving(command.id) ? 'Saving...' : 'Unsaved' }}</span>
             </div>
           </div>
-          <label class="whisper-inline-check">
-            <input type="checkbox" v-model="command.enabled" @change="fireInput(command.id)" /> Enabled
-          </label>
           <select v-model="command.matchType" class="whisper-match-select" @change="fireInput(command.id)">
             <option value="contains">Contains</option>
             <option value="exact">Exact</option>
+          </select>
+          <select
+            class="whisper-mode-select"
+            :value="isTimeline(command) ? 'timeline' : 'normal'"
+            title="Normal fires every parameter at once. Timeline fires each parameter at its own offset."
+            @change="setCommandTimeline(command.id, ($event.target as HTMLSelectElement).value === 'timeline')"
+          >
+            <option value="normal">Normal</option>
+            <option value="timeline">Timeline</option>
           </select>
           <div class="whisper-command-actions">
             <button v-if="isDirty(command.id)" class="btn btn-primary btn-small" :disabled="isSaving(command.id)" @click="saveBlock(command.id)">{{ isSaving(command.id) ? 'Saving...' : 'Save' }}</button>
@@ -143,6 +152,54 @@
             </div>
           </div>
           <div class="whisper-field">
+            <div v-if="isTimeline(command)" class="whisper-timeline-bar">
+              <label class="whisper-timeline-length">
+                Length
+                <input
+                  type="number"
+                  class="whisper-timeline-input"
+                  min="0"
+                  step="500"
+                  :value="clampTimelineDuration(command.durationMs)"
+                  title="Total timeline length in milliseconds"
+                  @change="setCommandDuration(command.id, Number(($event.target as HTMLInputElement).value))"
+                />
+                <span class="whisper-timeline-unit">ms</span>
+              </label>
+              <span v-if="timelineTooLong(command)" class="whisper-timeline-warning">
+                Above {{ formatDuration(TIMELINE_WARN_MS) }} may cause complications.
+              </span>
+            </div>
+            <div v-if="isTimeline(command)" class="whisper-dopesheet">
+              <div class="whisper-dopesheet-head">
+                <span class="whisper-dopesheet-title">Dope sheet</span>
+                <span class="whisper-hint">Each row is a parameter. The diamond is when it fires; a bar is a gradual ramp.</span>
+              </div>
+              <div class="whisper-dopesheet-grid">
+                <div class="whisper-dopesheet-ruler">
+                  <span class="whisper-dopesheet-label"></span>
+                  <div class="whisper-dopesheet-ticks">
+                    <span v-for="tick in timelineTicks(command)" :key="tick" class="whisper-dopesheet-tick" :style="{ left: `${tick}%` }">{{ formatDuration(Math.round(clampTimelineDuration(command.durationMs) * tick / 100)) }}</span>
+                  </div>
+                </div>
+                <div v-for="(param, paramIndex) in command.parameters" :key="paramIndex" class="whisper-dopesheet-row">
+                  <span class="whisper-dopesheet-label" :title="param.address">{{ param.address || 'parameter' }}</span>
+                  <div class="whisper-dopesheet-track">
+                    <div
+                      v-if="param.mode === 'gradual' && (param.type === 'f' || param.type === 'i')"
+                      class="whisper-dopesheet-ramp"
+                      :style="{ left: `${timelinePercent(command, param)}%`, width: `${rampPercent(command, param)}%` }"
+                      :title="`ramp ${formatDuration(clampGradualDuration(param.durationMs))}`"
+                    ></div>
+                    <div
+                      class="whisper-dopesheet-key"
+                      :style="{ left: `${timelinePercent(command, param)}%` }"
+                      :title="`fires at ${formatDuration(clampTimelineOffset(param.startMs))}`"
+                    ></div>
+                  </div>
+                </div>
+              </div>
+            </div>
             <table class="whisper-param-table">
               <thead>
                 <tr>
@@ -152,6 +209,9 @@
                   <th>Reverse value</th>
                   <th>Mode</th>
                   <th>Time</th>
+                  <th v-if="isTimeline(command)">Start</th>
+                  <th title="Use the number spoken in the utterance instead of the configured value">Spoken</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
@@ -212,11 +272,46 @@
                     </select>
                     <span v-else class="whisper-mode-na">—</span>
                   </td>
+                  <td v-if="isTimeline(command)">
+                    <input
+                      type="number"
+                      class="whisper-start-input"
+                      min="0"
+                      :max="clampTimelineDuration(command.durationMs)"
+                      step="100"
+                      :value="clampTimelineOffset(param.startMs)"
+                      title="Delay before this parameter fires, in milliseconds"
+                      @change="setParamStart(command.id, paramIndex, Number(($event.target as HTMLInputElement).value))"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="checkbox"
+                      :checked="!!param.useExtractedValue"
+                      :disabled="!command.extractValue"
+                      title="Use the number spoken in the utterance instead of the configured value"
+                      @change="setParamUseExtracted(command.id, paramIndex, ($event.target as HTMLInputElement).checked)"
+                    />
+                  </td>
+                  <td>
+                    <button
+                      class="btn btn-secondary btn-small whisper-param-remove"
+                      type="button"
+                      title="Remove this parameter"
+                      @click="removeParam(command, paramIndex)"
+                    >&times;</button>
+                  </td>
                 </tr>
               </tbody>
             </table>
             <div class="whisper-add-param-row">
               <button class="btn btn-secondary btn-small" @click="addParam(command)">+ Add Parameter</button>
+            </div>
+            <div class="whisper-command-options">
+              <label class="whisper-inline-check" title="Capture a number from what you said and use it for parameters marked 'Use spoken value'">
+                <input type="checkbox" :checked="!!command.extractValue" @change="setCommandExtractValue(command.id, ($event.target as HTMLInputElement).checked)" />
+                Use spoken value
+              </label>
             </div>
           </div>
         </div>
@@ -224,6 +319,43 @@
 
       <div class="whisper-commands-foot">
         <button class="btn btn-primary" @click="addCommand">+ Add Command</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Spoken Values</h3>
+      <p class="whisper-hint">
+        Shared by every command that has "Use spoken value" enabled. Say the trigger phrase, then one of these keys.
+        Numbers and number words work without a key, so "set my scale to 20" already works; add a key to map a word
+        like "big" or "twenty meters" to a number.
+      </p>
+      <div v-if="spokenValues.length === 0" class="whisper-spoken-empty">
+        No keys yet. Add one to map a spoken word to a number.
+      </div>
+      <div v-for="(entry, entryIndex) in spokenValues" :key="entryIndex" class="whisper-spoken-row">
+        <input
+          type="text"
+          class="whisper-spoken-key"
+          placeholder="spoken key (e.g. big)"
+          :value="entry.key"
+          @input="setSpokenValueKey(entryIndex, ($event.target as HTMLInputElement).value)"
+        />
+        <input
+          type="number"
+          class="whisper-spoken-number"
+          step="any"
+          :value="entry.value"
+          @input="setSpokenValueNumber(entryIndex, Number(($event.target as HTMLInputElement).value))"
+        />
+        <button
+          class="btn btn-secondary btn-small whisper-param-remove"
+          type="button"
+          title="Remove this spoken value"
+          @click="removeSpokenValue(entryIndex)"
+        >&times;</button>
+      </div>
+      <div class="whisper-spoken-actions">
+        <button class="btn btn-secondary btn-small" type="button" @click="addSpokenValue">+ Add spoken value</button>
+        <button class="btn btn-primary btn-small" type="button" @click="saveSpokenValues">Save</button>
       </div>
     </div>
         <div class="card">
@@ -276,7 +408,7 @@
         <p class="whisper-progress-label" :class="{ 'whisper-progress-error': downloadProgress?.state === 'error' }">{{ downloadLabel }}</p>
       </div>
       <div class="whisper-action-row">
-        <button class="btn btn-primary" :disabled="downloading" @click="downloadModel">Download Tiny English Model (~75 MB)</button>
+        <button v-if="canDownloadModel" class="btn btn-primary" :disabled="downloading" @click="downloadModel">Download Tiny English Model (~75 MB)</button>
         <button class="btn btn-secondary" @click="openModelList">Browse All Models</button>
       </div>
       <div class="form-group whisper-top-gap">
@@ -300,6 +432,7 @@ const {
   status,
   commands,
   autostart,
+  spokenValues,
   transcript,
   inputLevel,
   gateOpen,
@@ -333,6 +466,7 @@ const {
   modelStateText,
   downloading,
   downloadLabel,
+  canDownloadModel,
   hasCommands,
   isCollapsed,
   toggleAdvanced,
@@ -340,11 +474,30 @@ const {
   timeLabel,
   reverseBoolDisplay,
   GRADUAL_DURATION_OPTIONS,
+  TIMELINE_WARN_MS,
   clampGradualDuration,
+  clampTimelineDuration,
+  clampTimelineOffset,
   formatDuration,
+  timelinePercent,
+  rampPercent,
+  isTimeline,
+  timelineTooLong,
+  timelineTicks,
   addCommand,
   removeCommand,
   addParam,
+  removeParam,
+  setParamStart,
+  setParamUseExtracted,
+  setCommandExtractValue,
+  setCommandDuration,
+  setCommandTimeline,
+  addSpokenValue,
+  setSpokenValueKey,
+  setSpokenValueNumber,
+  removeSpokenValue,
+  saveSpokenValues,
   setReverseBool,
   setParamMode,
   setParamDuration,
@@ -672,7 +825,8 @@ const {
 .whisper-command-head input[type='text'],
 .whisper-command-head select,
 .whisper-param-table input,
-.whisper-param-table select {
+.whisper-param-table select,
+.whisper-spoken-row input {
   border: 2px solid var(--input-border);
   border-radius: var(--radius-sm);
   font-family: var(--font-sans);
@@ -681,18 +835,21 @@ const {
   transition: border-color var(--transition-fast), background-color var(--transition-base);
 }
 .whisper-command-head input[type='text'],
-.whisper-command-head select {
+.whisper-command-head select,
+.whisper-spoken-row input {
   padding: var(--space-2) var(--space-3);
   font-size: var(--font-size-sm);
 }
 .whisper-command-head input[type='text']::placeholder,
-.whisper-param-table input::placeholder {
+.whisper-param-table input::placeholder,
+.whisper-spoken-row input::placeholder {
   color: var(--input-placeholder);
 }
 .whisper-command-head input[type='text']:focus,
 .whisper-command-head select:focus,
 .whisper-param-table input:focus,
-.whisper-param-table select:focus {
+.whisper-param-table select:focus,
+.whisper-spoken-row input:focus {
   outline: none;
   border-color: var(--input-focus-border);
   box-shadow: 0 0 0 3px var(--accent-soft);
@@ -835,6 +992,148 @@ const {
   text-align: center;
 }
 .whisper-add-param-row {
+  margin-top: var(--space-2);
+}
+.whisper-param-remove {
+  padding: var(--space-1) var(--space-2);
+  line-height: 1;
+  font-size: var(--font-size-md);
+}
+.whisper-start-input {
+  width: 90px;
+}
+.whisper-command-options {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: var(--space-2);
+}
+.whisper-command-enabled {
+  flex-shrink: 0;
+}
+.whisper-mode-select {
+  width: auto;
+  min-width: 110px;
+}
+.whisper-timeline-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-2);
+}
+.whisper-timeline-length {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+.whisper-timeline-input {
+  width: 110px;
+}
+.whisper-timeline-unit {
+  color: var(--text-tertiary);
+}
+.whisper-timeline-warning {
+  font-size: var(--font-size-sm);
+  color: var(--color-warning);
+}
+.whisper-dopesheet {
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  border: var(--hairline) solid var(--border-subtle);
+}
+.whisper-dopesheet-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+.whisper-dopesheet-title {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.whisper-dopesheet-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.whisper-dopesheet-ruler,
+.whisper-dopesheet-row {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  align-items: center;
+  gap: var(--space-2);
+}
+.whisper-dopesheet-label {
+  font-size: var(--font-size-xs);
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.whisper-dopesheet-ticks {
+  position: relative;
+  height: 14px;
+}
+.whisper-dopesheet-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: 10px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+.whisper-dopesheet-track {
+  position: relative;
+  height: 18px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: var(--hairline) solid var(--border-subtle);
+}
+.whisper-dopesheet-ramp {
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: var(--color-success);
+  opacity: 0.7;
+}
+.whisper-dopesheet-key {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: var(--accent);
+  border-radius: 2px;
+}
+.whisper-spoken-empty {
+  font-size: var(--font-size-sm);
+  color: var(--text-tertiary);
+  margin-bottom: var(--space-2);
+}
+.whisper-spoken-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+.whisper-spoken-key {
+  flex: 1;
+}
+.whisper-spoken-number {
+  width: 110px;
+}
+.whisper-spoken-actions {
+  display: flex;
+  gap: var(--space-2);
   margin-top: var(--space-2);
 }
 .whisper-commands-foot {

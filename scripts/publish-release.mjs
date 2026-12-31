@@ -9,6 +9,12 @@
 //   node scripts/publish-release.mjs            # stable
 //   node scripts/publish-release.mjs --beta     # prerelease
 //   node scripts/publish-release.mjs --dry-run  # print what would happen
+//   node scripts/publish-release.mjs --beta --notes path/to/notes.md
+//
+// Release notes are REQUIRED. The body comes from dist/release-notes-<version>.md
+// (or --notes <path>). The script refuses to publish without one, because
+// --generate-notes emits only a compare link and a release that says nothing is
+// worse than no release at all.
 //
 // Channel rules (verified against electron-updater 6.8.11 GitHubProvider):
 //   - The requested filename comes from the TAG's prerelease component, not
@@ -30,6 +36,16 @@ const distDir = path.join(repoRoot, 'dist')
 const args = process.argv.slice(2)
 const isBeta = args.includes('--beta')
 const isDryRun = args.includes('--dry-run')
+
+// --notes <path> overrides the default dist/release-notes-<version>.md, so notes
+// can be drafted and reviewed outside the build output (which npm run build
+// wipes).
+const notesArgIndex = args.indexOf('--notes')
+const notesOverride = notesArgIndex !== -1 ? args[notesArgIndex + 1] : null
+if (notesArgIndex !== -1 && (!notesOverride || notesOverride.startsWith('--'))) {
+  console.error('[release] --notes requires a file path')
+  process.exit(1)
+}
 
 function run(cmd, cmdArgs, opts = {}) {
   return execFileSync(cmd, cmdArgs, { cwd: repoRoot, encoding: 'utf8', stdio: 'pipe', ...opts })
@@ -79,7 +95,25 @@ console.log(`[release] tag       ${tag}`)
 console.log(`[release] channel   ${isBeta ? 'beta (prerelease)' : 'stable'}`)
 console.log(`[release] assets    ${assets.map((a) => path.basename(a)).join(', ')}`)
 
+// Resolved before the dry-run exit so --dry-run reports a missing notes file
+// instead of passing and letting the real run fail.
+const notesFile = notesOverride
+  ? path.resolve(repoRoot, notesOverride)
+  : path.join(distDir, `release-notes-${version}.md`)
+const hasNotes = existsSync(notesFile)
+console.log(`[release] notes     ${hasNotes ? path.relative(repoRoot, notesFile) : 'MISSING'}`)
+
 if (isDryRun) {
+  if (!hasNotes) {
+    console.error(
+      `[release] FAILED — no ${path.relative(repoRoot, notesFile)}.\n` +
+      '  Write the notes file before releasing. Without it the release body is\n' +
+      '  just GitHub\'s auto-generated compare link, which is not release notes.\n' +
+      '  Pass --notes <path> to use a file outside dist/.'
+    )
+    if (betaCopy) rmSync(betaCopy, { force: true })
+    process.exit(1)
+  }
   console.log('[release] dry run — nothing uploaded')
   if (betaCopy) rmSync(betaCopy, { force: true })
   process.exit(0)
@@ -98,7 +132,13 @@ if (existing) {
   console.log(`[release] ${tag} already exists — uploading/replacing assets`)
   run('gh', ['release', 'upload', tag, ...assets, '--clobber'], { stdio: 'inherit' })
 } else {
-  const createArgs = ['release', 'create', tag, ...assets, '--title', `ARC-OSC Client ${version}`, '--generate-notes']
+  const createArgs = ['release', 'create', tag, ...assets, '--title', `ARC-OSC Client ${version}`]
+  // NOT --generate-notes. It produces nothing but a "Full Changelog" compare
+  // link, which left beta.4 through beta.10 with an effectively empty body —
+  // beta.3 was the last release that read like notes because it was written by
+  // hand. Notes are now a required input: a release with no body is worse than
+  // no release, because it looks published while telling the user nothing.
+  createArgs.push('--notes-file', notesFile)
   // A beta must NOT become "latest", or stable clients would be offered it.
   if (isBeta) createArgs.push('--prerelease', '--latest=false')
   run('gh', createArgs, { stdio: 'inherit' })

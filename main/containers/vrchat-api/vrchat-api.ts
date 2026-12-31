@@ -30,6 +30,25 @@ interface CookieEntry {
   options: Record<string, string>
 }
 
+/**
+ * Picks the best available profile image for a VRChat user. The API exposes
+ * several fields and which one is populated depends on the account; the
+ * thumbnail is preferred because it is small enough to render in a list.
+ */
+function pickUserImage(user: any): string | null {
+  const candidates = [
+    user?.profilePicOverrideThumbnail,
+    user?.currentAvatarThumbnailImageUrl,
+    user?.userIcon,
+    user?.profilePicOverride,
+    user?.currentAvatarImageUrl
+  ]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.length > 0) return candidate
+  }
+  return null
+}
+
 class VRChatAPIContainer {
   enabled: boolean
   authenticated: boolean
@@ -247,6 +266,14 @@ class VRChatAPIContainer {
       status: this.currentUser?.status ?? null,
       statusDescription: this.currentUser?.statusDescription ?? null
     }
+  }
+
+  /**
+   * The signed-in user's own VRChat id, or null when not signed in.
+   * Used to ignore notifications that name the local user as their sender.
+   */
+  getCurrentUserId(): string | null {
+    return this.currentUser?.id ?? null
   }
 
   /**
@@ -642,6 +669,26 @@ class VRChatAPIContainer {
       }
     })
 
+    // Listen for our own location changes. `user-location` names the user who
+    // moved; only our own id matters here. VRChat sends the same event for
+    // friends, so filtering is what keeps the auto-inviter's location current
+    // without a second request to the API.
+    this.apiClient.on('user-location', (data: any) => {
+      if (!data || !this.currentUser || data.userId !== this.currentUser.id) return
+      const content = data.content ?? data
+      const location = typeof content.location === 'string' ? content.location : null
+      if (!location) return
+      this.currentUser = { ...this.currentUser, location } as VRCUser
+      if (this.onPipelineEvent) {
+        this.onPipelineEvent('user-location', {
+          location,
+          travelingToLocation: typeof content.travelingToLocation === 'string' ? content.travelingToLocation : null,
+          worldId: typeof content.worldId === 'string' ? content.worldId : null,
+          worldName: null
+        })
+      }
+    })
+
     // Start pipeline health monitoring
     this.startPipelineHealthCheck()
 
@@ -805,6 +852,88 @@ class VRChatAPIContainer {
       id: userId,
       status: sourceUser.status ?? this.currentUser?.status ?? null,
       statusDescription: sourceUser.statusDescription ?? this.currentUser?.statusDescription ?? null
+    }
+  }
+
+  /**
+   * Searches VRChat users by display name. Used by the auto-inviter's player
+   * filter so a user can be picked by name instead of pasting a usr_ id.
+   *
+   * Returns a trimmed list — the caller only needs id + displayName to build
+   * a picker, and the full LimitedUserSearch payload is large.
+   */
+  async searchUsers(query: string, limit = 10): Promise<{
+    success: boolean
+    users?: Array<{ id: string, displayName: string, isFriend: boolean, status: string | null, imageUrl: string | null }>
+    error?: string
+  }> {
+    if (!this.authenticated || !this.apiClient) {
+      return { success: false, error: 'Not authenticated' }
+    }
+    const search = typeof query === 'string' ? query.trim() : ''
+    if (!search) return { success: true, users: [] }
+    try {
+      const result = await this.apiClient.searchUsers({
+        query: { search, n: Math.min(Math.max(limit, 1), 25) }
+      })
+      const rows = Array.isArray(result?.data) ? result.data : []
+      return {
+        success: true,
+        users: rows.map((user: any) => ({
+          id: typeof user?.id === 'string' ? user.id : '',
+          displayName: typeof user?.displayName === 'string' ? user.displayName : '',
+          isFriend: user?.isFriend === true,
+          status: typeof user?.status === 'string' ? user.status : null,
+          imageUrl: pickUserImage(user)
+        })).filter((user: { id: string }) => user.id.startsWith('usr_'))
+      }
+    } catch (error: unknown) {
+      return { success: false, error: (error as Error).message }
+    }
+  }
+
+  /**
+   * Loads the full friends list. Used by the auto-inviter's player picker so
+   * a whitelist/blacklist can be built from people the user already knows
+   * instead of typing names one at a time.
+   *
+   * VRChat returns friends in pages of at most 100, so this walks the pages
+   * until a short page comes back. Capped at 10 pages (1000 friends) so a
+   * huge list cannot spin forever.
+   */
+  async getFriends(): Promise<{
+    success: boolean
+    users?: Array<{ id: string, displayName: string, isFriend: boolean, status: string | null, imageUrl: string | null }>
+    error?: string
+  }> {
+    if (!this.authenticated || !this.apiClient) {
+      return { success: false, error: 'Not authenticated' }
+    }
+    const PAGE_SIZE = 100
+    const MAX_PAGES = 10
+    try {
+      const users: Array<{ id: string, displayName: string, isFriend: boolean, status: string | null, imageUrl: string | null }> = []
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const result = await this.apiClient.getFriends({
+          query: { n: PAGE_SIZE, offset: page * PAGE_SIZE, offline: true }
+        })
+        const rows = Array.isArray(result?.data) ? result.data : []
+        for (const user of rows) {
+          if (typeof user?.id !== 'string' || !user.id.startsWith('usr_')) continue
+          users.push({
+            id: user.id,
+            displayName: typeof user.displayName === 'string' ? user.displayName : '',
+            isFriend: true,
+            status: typeof user.status === 'string' ? user.status : null,
+            imageUrl: pickUserImage(user)
+          })
+        }
+        if (rows.length < PAGE_SIZE) break
+      }
+      users.sort((a, b) => a.displayName.localeCompare(b.displayName))
+      return { success: true, users }
+    } catch (error: unknown) {
+      return { success: false, error: (error as Error).message }
     }
   }
 

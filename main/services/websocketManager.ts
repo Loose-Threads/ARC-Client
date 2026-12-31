@@ -19,6 +19,56 @@ interface ConnectResult {
     user?: { username: string }
 }
 
+/**
+ * One row of the panel owner's visitor roster.
+ *
+ * Deliberately carries no identifying field. The server sends a callsign, the
+ * panel, timing, and an interaction count — never an IP, user agent, or account
+ * name — so there is nothing here for the renderer to leak.
+ */
+export interface PanelVisitor {
+    callsign: string
+    panelId: string
+    panelName: string
+    connectedAt: number
+    active: boolean
+    durationSeconds: number
+    interactions: number
+    /** The owner's own verdict on this connection, when they gave one. */
+    verdict: 'good' | 'abusive' | null
+}
+
+/** One entry in the owner's visitor ban list. */
+export interface PanelVisitorBan {
+    id: number
+    callsign: string | null
+    createdAt: number
+    expiresAt: number | null
+    reason: string | null
+}
+
+/**
+ * The owner's verdict on one connection, with the connection's shape snapshotted
+ * at verdict time.
+ *
+ * The snapshot is the point: it is what lets an operator compare "good" and
+ * "abusive" connections on the numbers the owner was actually reacting to,
+ * long after the history row has aged out.
+ */
+export interface PanelConnectionFeedback {
+    id: number
+    panelId: string
+    verdict: 'good' | 'abusive'
+    note: string | null
+    durationSeconds: number
+    actionCount: number
+    parameterSetCount: number
+    accessType: string | null
+    abuseScoreAtVerdict: number
+    createdAt: number
+    updatedAt: number
+}
+
 type EventHandler = (data: unknown) => void
 
 // Pending request/response correlation entry. Each request sends a UUID linkRequestId;
@@ -574,8 +624,13 @@ class WebSocketManager {
         this.socket.on('panel-connections-update', (data: unknown) => {
             this.emit('panel-connections-update', data)
         })
-        this.socket.on('feedback-update', (data: unknown) => {
-            this.emit('feedback-update', data)
+        // Server-pushed visitor roster. Arrives on the same debounce as the
+        // panel-connection counts, so the side panel and the panel cards never
+        // disagree about how many people are connected.
+        this.socket.on('visitor-roster-update', (data: unknown) => {
+            const visitors = (data as { visitors?: unknown[] })?.visitors
+            console.log('WebSocket received visitor-roster-update:', Array.isArray(visitors) ? visitors.length : 0, 'entries')
+            this.emit('visitor-roster-update', data)
         })
         this.socket.on('parameter-blocklist', (data: { patterns?: unknown[] }) => {
             console.log('WebSocket received parameter-blocklist:', data?.patterns?.length || 0, 'patterns')
@@ -657,6 +712,94 @@ class WebSocketManager {
         })
     }
     /**
+     * One request/ack round trip against the server.
+     *
+     * Every visitor-moderation call has the same shape — emit, wait for the
+     * paired ack, time out into a failure result rather than hanging — so it is
+     * factored out here instead of being repeated five times.
+     *
+     * Both failure modes are logged. A silent timeout was indistinguishable
+     * from a server-side refusal in the UI, so a moderation action that never
+     * landed looked identical to one that was rejected.
+     */
+    private _requestAck<T>(event: string, payload: any, ackEvent: string, timeoutMs = 10000): Promise<T> {
+        if (!this.isConnected || !this.socket) {
+            console.warn(`[visitor] ${event} refused — not connected to server`)
+            return Promise.resolve({ success: false, error: 'Not connected to server' } as T)
+        }
+        return new Promise<T>((resolve) => {
+            let settled = false
+            const done = (value: any): void => {
+                if (settled) return
+                settled = true
+                this.socket?.off(ackEvent, done as any)
+                if (value && value.success === false) {
+                    console.warn(`[visitor] ${event} failed: ${value.error ?? 'unknown error'}`)
+                }
+                resolve(value as T)
+            }
+            this.socket!.once(ackEvent, done)
+            this.socket!.emit(event, payload)
+            setTimeout(() => {
+                if (settled) return
+                console.warn(`[visitor] ${event} timed out after ${timeoutMs}ms`)
+                done({ success: false, error: 'Request timed out' })
+            }, timeoutMs)
+        })
+    }
+    /**
+     * Fetch the caller's panel visitor roster.
+     *
+     * Returns callsigns only — no IP, user agent, or account name ever reaches
+     * the client, so the renderer has nothing identifying to leak. The response
+     * also carries `banLimits`, the staff-configured ban window, so the UI can
+     * label the confirm step with the policy the server will actually apply.
+     */
+    getVisitorRoster(): Promise<{ success: boolean; visitors?: PanelVisitor[]; banLimits?: { maxHours: number; defaultHours: number }; error?: string }> {
+        return this._requestAck('get-visitor-roster', {}, 'visitor-roster')
+    }
+    /** Terminate one visitor's connection to the caller's panel. */
+    disconnectVisitor(callsign: string): Promise<{ success: boolean; callsign?: string; error?: string }> {
+        return this._requestAck('visitor-disconnect', { callsign }, 'visitor-disconnect-ack')
+    }
+    /**
+     * Ban one visitor, then disconnect them if they are still connected.
+     *
+     * Only the callsign is sent. The server resolves it against the caller's own
+     * live sockets (or their own history rows) and derives the ban identity
+     * itself, so the client cannot name an arbitrary person.
+     *
+     * `durationHours` is a REQUEST. The server clamps it to the staff-configured
+     * maximum and measures the window from the visitor's last connection. There
+     * is no `permanent` option — owners cannot place permanent bans.
+     */
+    banVisitor(callsign: string, options: { durationHours?: number; reason?: string } = {}): Promise<{ success: boolean; callsign?: string; expiresAt?: number | null; error?: string }> {
+        return this._requestAck('visitor-ban', { callsign, ...options }, 'visitor-ban-ack')
+    }
+    /** Fetch the caller's visitor ban list. */
+    getVisitorBans(): Promise<{ success: boolean; bans?: PanelVisitorBan[]; error?: string }> {
+        return this._requestAck('get-visitor-bans', {}, 'visitor-bans')
+    }
+    /** Lift one of the caller's bans. */
+    unbanVisitor(banId: number): Promise<{ success: boolean; banId?: number; error?: string }> {
+        return this._requestAck('visitor-unban', { banId }, 'visitor-unban-ack')
+    }
+    /**
+     * Record the owner's verdict on one connection.
+     *
+     * A LABEL, not a moderation action: it never disconnects or bans anyone.
+     * The server resolves the callsign against the caller's own connections and
+     * snapshots the connection's shape at verdict time, so the label stays
+     * meaningful after the history row ages out.
+     */
+    submitVisitorFeedback(callsign: string, verdict: 'good' | 'abusive', note?: string): Promise<{ success: boolean; callsign?: string; verdict?: 'good' | 'abusive'; error?: string }> {
+        return this._requestAck('visitor-feedback', { callsign, verdict, ...(note ? { note } : {}) }, 'visitor-feedback-ack')
+    }
+    /** Fetch the caller's own connection feedback history. */
+    getVisitorFeedback(): Promise<{ success: boolean; feedback?: PanelConnectionFeedback[]; error?: string }> {
+        return this._requestAck('get-visitor-feedback', {}, 'visitor-feedback-list')
+    }
+    /**
      * Toggle autostatus telemetry.
      *
      * Gates the `clientState` channel (active page + enabled modules +
@@ -727,9 +870,6 @@ class WebSocketManager {
             }
             const responseEvents: Record<string, string> = {
                 'submit-feedback': 'feedback-response',
-                'get-feedback-list': 'feedback-list-response',
-                'vote-feedback': 'vote-feedback-response',
-                'get-user-feedback-stats': 'user-feedback-stats-response',
                 'submit-crash-report': 'crash-report-response'
             }
             if (responseEvents[event]) {

@@ -117,7 +117,7 @@ const {
       </div>
       <div class="chart-controls">
         <div class="hr-range-group">
-          <button v-for="preset in ['60s','5m','15m','1h','6h','24h','7d','30d']" :key="preset"
+          <button v-for="preset in ['1m','5m','10m','15m','1h','6h','24h','7d','30d']" :key="preset"
             class="hr-range-btn" :class="{ active: selectedRange === preset && !isCustomRange }"
             @click="setRange(preset)">{{ preset }}</button>
           <button class="hr-range-btn" :class="{ active: isCustomRange }" @click="activateCustomRange">Custom</button>
