@@ -7,7 +7,7 @@
 [![Version](https://img.shields.io/badge/version-0.97.0-blue.svg)](https://github.com/Loose-Threads/ARC-Client/releases)
 [![Electron](https://img.shields.io/badge/electron-33.0.0-47848F.svg?logo=electron&logoColor=white)](https://electronjs.org/)
 [![License](https://img.shields.io/badge/license-ComfyChloe%20Non--Commercial%20Copyleft%20License%201.2-lightgrey.svg)](LICENSE)
-[![Status](https://img.shields.io/badge/status-Open%20Beta-brightgreen.svg)]()
+[![Status](https://img.shields.io/badge/status-Stable-brightgreen.svg)]()
 
 *Your avatar, controlled from the web — privately, and with the source open.*
 
@@ -58,7 +58,7 @@ your OSC data at once.
 
 - Independent incoming and outgoing ports per endpoint
 - Enable/disable each endpoint without deleting it
-- Live connection status
+- Optional WebSocket forwarding per outgoing endpoint
 
 ### 🔍 OSC-Query discovery
 
@@ -66,18 +66,9 @@ Automatic discovery of OSC-compatible apps on your network via **mDNS/Bonjour**,
 including VRChat's own OSC Query service.
 
 - Finds services without you typing an IP
-- Subscribe to specific parameter paths
+- VRChat instance picker, so you can choose which instance to bind to
 - Per-path ignore list, so noisy parameters never reach the server
-- Discovery persists across restarts
-
-### 📊 Live parameter monitor
-
-Watch every parameter change as it happens. This is the view to open when
-something is not working.
-
-- Real-time values with timestamps
-- Search and filter
-- Export logs for a bug report
+- Blocked-parameter list, showing what the server is suppressing
 
 ### 💓 HypeRate heart rate
 
@@ -86,7 +77,8 @@ Stream your heart rate into avatar parameters.
 - Multiple tracker IDs, with a primary selected
 - Custom names per tracker
 - Reconnects automatically when the tracker drops
-- Live BPM graph
+- Live BPM graph with zoom and pan, snapping back to live when you zoom out
+- Ranges from 1 minute to 30 days, plus a custom date range
 
 ### 🎮 VRChat account
 
@@ -96,9 +88,16 @@ the client works without it.
 - Account info and statistics
 - **Auto-Status** — up to 8 status presets, triggered by OSC parameters or by
   scheduled time windows, with a fallback status. It detects a status you
-  changed elsewhere and will not overwrite it.
-- **Auto-Inviter** — automated friend and world invitations *(experimental)*
-- **Calendar** — browse VRChat events *(in progress)*
+  changed elsewhere and will not overwrite it. Enable it explicitly, and choose
+  whether it starts with the client. OSC parameters live under
+  `/avatar/parameters/ARCOSC/VRCStatus`.
+- **Auto-Inviter** — answer VRChat invite requests automatically while you are
+  in a world *(experimental)*. Choose what happens when someone asks you for an
+  invite and when someone invites you, pick friends from a searchable list with
+  profile images, set a per-player cooldown, and optionally skip requests once
+  the instance reaches a player limit. It can start with the client and exposes
+  OSC parameters under `/avatar/parameters/ARCOSC/auto-inviter/`.
+- **Calendar** — browse VRChat events *(in progress — placeholder page)*
 
 ### 🦮 OSC Leash
 
@@ -109,6 +108,7 @@ Turn PhysBone leash inputs into movement. Get pulled around by your friends.
 - Dead zones, strength multiplier, up/down compensation
 - Multiple leashes at once
 - Optional autostart
+- `Leash_*` parameters stay local and are never forwarded to the server
 
 See the [OSC Leash setup guide](Guides/OSC-Leash%20Setup.md) for the avatar side.
 
@@ -135,8 +135,9 @@ Send notifications into VR. Configured in **Settings → Notifications**.
 
 Each target is independent — enable either or both. Sources are individually
 toggleable: panel connections and disconnections, avatar changes, and staff
-notices. Duration, opacity and volume apply to XSOverlay; OVR Toolkit uses its
-own popup appearance.
+notices. Visitor alerts are chosen per panel on the main dashboard with
+**Notify on connect**. Duration, opacity and volume apply to XSOverlay; OVR
+Toolkit uses its own popup appearance.
 
 OVR Toolkit can also mirror notifications to the **wristwatch** (persisting until
 dismissed) and report **OscGoesBrrr battery levels** there.
@@ -149,8 +150,16 @@ works. The recent-notification log shows which targets accepted each delivery.
 Offline speech-to-text using whisper.cpp. Nothing leaves your machine.
 
 - Utterance-level transcription
-- Voice commands that set OSC parameters
+- Voice commands that set OSC parameters, with a trigger phrase and an optional
+  reverse phrase
+- **Normal** commands fire every parameter at once; **Timeline** commands fire
+  each parameter at its own offset, with a dope sheet showing when each one
+  fires or ramps
+- **Spoken Values** — map a spoken key to a number, so a command can use what
+  you said (for example "20" meaning "20 meters")
 - Ships as a bundled worker — no Python, no .NET, no extra install
+- Download the tiny English model in-app, or browse all models and point at a
+  local file
 
 > **Input threshold has a 1% floor.** Whisper only transcribes once the input
 > level drops below your threshold for 800 ms. A threshold of 0 used to mean
@@ -161,16 +170,31 @@ Offline speech-to-text using whisper.cpp. Nothing leaves your machine.
 
 ### ⚡ OpenShock
 
-Control shockers, manage sharing, and link to your VRChat bio.
+Control shockers, manage sharing, and view control logs.
 
 ### 🗓️ VRC Timeline
 
-Browse VRChat community events without leaving the client.
+Browse VRChat community events without leaving the client *(experimental — opens
+vrc.tl in an embedded view)*.
+
+### 🛡️ Panel moderation
+
+The main dashboard lists your panels with their live state, and each panel has
+an inline visitor list.
+
+- See who is connected right now, and who visited in the last 48 hours
+- Disconnect a visitor
+- Ban a visitor for a server-configured window, with a confirmation step
+- Leave a thumbs-up or thumbs-down verdict on a connection — a label only, not a
+  moderation action
+- **Notify on connect** per panel, so you get a VR notification when someone
+  joins
 
 ### 💬 Feedback
 
-A feedback bubble sits in the sidebar. Report a bug, request a feature, or say
-something is confusing — without leaving the app or losing your place.
+A feedback bubble sits in the Connection Status header. Report a bug, request a
+feature, or say something is confusing — without leaving the app or losing your
+place.
 
 ### 🎨 Appearance
 
@@ -182,6 +206,10 @@ corner radius, and a reduced-motion toggle.
 
 The client updates itself. See [Updates](#-updates).
 
+- The installer starts the client automatically when it finishes
+- Per-machine installs upgrade in place
+- The uninstall entry is pinned to **ARC-OSC Client**
+
 ### 🧩 Planned
 
 These appear in the sidebar but are not finished yet — they are visible so you
@@ -189,7 +217,7 @@ can see what is coming, not because they work:
 
 **ARC Link** (link friends' avatar parameters) · **Chatbox** · **Lovense** ·
 **Rave Safe** (lower volume and brightness on request) · **ARC Presets** (save
-and recall avatar states) · **SoundBoard**
+and recall avatar states) · **SoundBoard** · **Calendar** (browse VRChat events)
 
 ---
 
@@ -279,10 +307,12 @@ Check, in order:
 3. Is VRChat sending OSC? Open **Logs** and look for incoming traffic.
 4. Is the parameter in the OSC-Query ignore list?
 
-**Nothing appears in the parameter monitor**
+**Nothing appears in the logs**
 
 VRChat only sends parameters that change. Move something on your avatar, or
-toggle a menu option, and watch again.
+toggle a menu option, and watch again. **Logs** has four panes — Client Logs,
+OSC Received, OSC Received from ARC Server, and OSC Forwarded — each with its
+own Clear button.
 
 **The installer warned about an unknown publisher**
 
@@ -344,6 +374,7 @@ npm run test:appearance
 npm run test:heartrate
 npm run test:whisper
 npm run test:oscpage
+npm run test:autoinviter
 ```
 
 `test:renderer` is worth knowing about: plain `tsc` does not type-check Vue
@@ -505,8 +536,8 @@ default.
 
 ## 🤝 Contributing
 
-This project is in **open beta**. If you want to contribute, come and say hello
-on the Discord server.
+This project is **stable**. If you want to contribute, come and say hello on the
+Discord server.
 
 ---
 
